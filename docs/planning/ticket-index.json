@@ -1,166 +1,40 @@
-{
+﻿{
   "project": "TutorTime",
-  "ticket_count": 20,
+  "ticket_count": 34,
   "tickets": [
-    {
-      "id": "TUT-001",
-      "title": "Initialize Flutter project",
-      "epic": "EP-01",
-      "dependencies": "None",
-      "status": "Draft",
-      "path": "tickets/TUT-001.md"
-    },
-    {
-      "id": "TUT-002",
-      "title": "Create Firebase project and platform apps",
-      "epic": "EP-01",
-      "dependencies": "TUT-001",
-      "status": "Draft",
-      "path": "tickets/TUT-002.md"
-    },
-    {
-      "id": "TUT-003",
-      "title": "Integrate Firebase SDKs",
-      "epic": "EP-01",
-      "dependencies": "TUT-002",
-      "status": "Draft",
-      "path": "tickets/TUT-003.md"
-    },
-    {
-      "id": "TUT-004",
-      "title": "Create models, repositories, and dependency foundation",
-      "epic": "EP-01",
-      "dependencies": "TUT-003",
-      "status": "Draft",
-      "path": "tickets/TUT-004.md"
-    },
-    {
-      "id": "TUT-005",
-      "title": "Implement authentication and role management",
-      "epic": "EP-02",
-      "dependencies": "TUT-004",
-      "status": "Draft",
-      "path": "tickets/TUT-005.md"
-    },
-    {
-      "id": "TUT-006",
-      "title": "Implement student and tutor profiles",
-      "epic": "EP-03",
-      "dependencies": "TUT-005",
-      "status": "Draft",
-      "path": "tickets/TUT-006.md"
-    },
-    {
-      "id": "TUT-007",
-      "title": "Implement tutor discovery, search, and subject filters",
-      "epic": "EP-03",
-      "dependencies": "TUT-006",
-      "status": "Draft",
-      "path": "tickets/TUT-007.md"
-    },
-    {
-      "id": "TUT-008",
-      "title": "Implement weekly availability management",
-      "epic": "EP-04",
-      "dependencies": "TUT-006",
-      "status": "Draft",
-      "path": "tickets/TUT-008.md"
-    },
-    {
-      "id": "TUT-009",
-      "title": "Implement date-specific time-off and conflict workflow",
-      "epic": "EP-04",
-      "dependencies": "TUT-008",
-      "status": "Draft",
-      "path": "tickets/TUT-009.md"
-    },
-    {
-      "id": "TUT-010",
-      "title": "Build 14-day slot generation engine",
-      "epic": "EP-05",
-      "dependencies": "TUT-008, TUT-009",
-      "status": "Draft",
-      "path": "tickets/TUT-010.md"
-    },
-    {
-      "id": "TUT-011",
-      "title": "Implement trusted transactional slot booking",
-      "epic": "EP-05",
-      "dependencies": "TUT-010",
-      "status": "Draft",
-      "path": "tickets/TUT-011.md"
-    },
-    {
-      "id": "TUT-012",
-      "title": "Enforce student overlap and three-booking limit",
-      "epic": "EP-05",
-      "dependencies": "TUT-011",
-      "status": "Draft",
-      "path": "tickets/TUT-012.md"
-    },
-    {
-      "id": "TUT-013",
-      "title": "Implement upcoming and past student bookings",
-      "epic": "EP-06",
-      "dependencies": "TUT-011",
-      "status": "Draft",
-      "path": "tickets/TUT-013.md"
-    },
-    {
-      "id": "TUT-014",
-      "title": "Implement cancellation and atomic rescheduling",
-      "epic": "EP-06",
-      "dependencies": "TUT-013, TUT-011, TUT-012",
-      "status": "Draft",
-      "path": "tickets/TUT-014.md"
-    },
-    {
-      "id": "TUT-015",
-      "title": "Implement tutor daily and weekly schedule",
-      "epic": "EP-07",
-      "dependencies": "TUT-011",
-      "status": "Draft",
-      "path": "tickets/TUT-015.md"
-    },
-    {
-      "id": "TUT-016",
-      "title": "Implement completed, no-show, and tutor cancellation actions",
-      "epic": "EP-07",
-      "dependencies": "TUT-015",
-      "status": "Draft",
-      "path": "tickets/TUT-016.md"
-    },
-    {
-      "id": "TUT-017",
-      "title": "Implement Firestore security rules and emulator tests",
-      "epic": "EP-08",
-      "dependencies": "TUT-004, TUT-011",
-      "status": "Draft",
-      "path": "tickets/TUT-017.md"
-    },
-    {
-      "id": "TUT-018",
-      "title": "Implement real-time stream lifecycle",
-      "epic": "EP-08",
-      "dependencies": "TUT-006, TUT-011",
-      "status": "Draft",
-      "path": "tickets/TUT-018.md"
-    },
-    {
-      "id": "TUT-019",
-      "title": "Run integration and edge-case test suite",
-      "epic": "EP-08",
-      "dependencies": "TUT-007 through TUT-018",
-      "status": "Draft",
-      "path": "tickets/TUT-019.md"
-    },
-    {
-      "id": "TUT-020",
-      "title": "Final verification and handover documentation",
-      "epic": "EP-08",
-      "dependencies": "TUT-019",
-      "status": "Draft",
-      "path": "tickets/TUT-020.md"
-    }
+    {"id":"TUT-001","title":"Initialize Flutter project","epic":"EP-01","dependencies":"None","status":"Completed","path":"tickets/TUT-001.md"},
+    {"id":"TUT-002","title":"Create Firebase project and platform apps","epic":"EP-01","dependencies":"TUT-034","status":"Draft","path":"tickets/TUT-002.md"},
+    {"id":"TUT-003","title":"Integrate Firebase SDKs","epic":"EP-01","dependencies":"TUT-002","status":"Draft","path":"tickets/TUT-003.md"},
+    {"id":"TUT-004","title":"Integrate Firebase repositories and dependency injection","epic":"EP-01","dependencies":"TUT-003, TUT-029","status":"Draft","path":"tickets/TUT-004.md"},
+    {"id":"TUT-005","title":"Implement Firebase authentication and role management","epic":"EP-02","dependencies":"TUT-004, TUT-030","status":"Draft","path":"tickets/TUT-005.md"},
+    {"id":"TUT-006","title":"Implement student and tutor profiles","epic":"EP-03","dependencies":"TUT-005","status":"Draft","path":"tickets/TUT-006.md"},
+    {"id":"TUT-007","title":"Implement tutor discovery, search, and subject filters","epic":"EP-03","dependencies":"TUT-006, TUT-031","status":"Draft","path":"tickets/TUT-007.md"},
+    {"id":"TUT-008","title":"Implement weekly availability management","epic":"EP-04","dependencies":"TUT-006, TUT-031","status":"Draft","path":"tickets/TUT-008.md"},
+    {"id":"TUT-009","title":"Implement date-specific time-off and conflict workflow","epic":"EP-04","dependencies":"TUT-008","status":"Draft","path":"tickets/TUT-009.md"},
+    {"id":"TUT-010","title":"Integrate Firebase-backed 14-day slot generation","epic":"EP-05","dependencies":"TUT-008, TUT-009, TUT-031","status":"Draft","path":"tickets/TUT-010.md"},
+    {"id":"TUT-011","title":"Implement trusted transactional slot booking","epic":"EP-05","dependencies":"TUT-010, TUT-032","status":"Draft","path":"tickets/TUT-011.md"},
+    {"id":"TUT-012","title":"Enforce student overlap and three-booking limit","epic":"EP-05","dependencies":"TUT-011","status":"Draft","path":"tickets/TUT-012.md"},
+    {"id":"TUT-013","title":"Implement upcoming and past student bookings","epic":"EP-06","dependencies":"TUT-011","status":"Draft","path":"tickets/TUT-013.md"},
+    {"id":"TUT-014","title":"Implement cancellation and atomic rescheduling","epic":"EP-06","dependencies":"TUT-013, TUT-011, TUT-012","status":"Draft","path":"tickets/TUT-014.md"},
+    {"id":"TUT-015","title":"Implement tutor daily and weekly schedule","epic":"EP-07","dependencies":"TUT-011","status":"Draft","path":"tickets/TUT-015.md"},
+    {"id":"TUT-016","title":"Implement completed, no-show, and tutor cancellation actions","epic":"EP-07","dependencies":"TUT-015","status":"Draft","path":"tickets/TUT-016.md"},
+    {"id":"TUT-017","title":"Implement Firestore security rules and emulator tests","epic":"EP-08","dependencies":"TUT-004, TUT-011","status":"Draft","path":"tickets/TUT-017.md"},
+    {"id":"TUT-018","title":"Implement real-time stream lifecycle","epic":"EP-08","dependencies":"TUT-006, TUT-011","status":"Draft","path":"tickets/TUT-018.md"},
+    {"id":"TUT-019","title":"Run integration and edge-case test suite","epic":"EP-08","dependencies":"TUT-007 through TUT-018, TUT-034","status":"Draft","path":"tickets/TUT-019.md"},
+    {"id":"TUT-020","title":"Final verification and handover documentation","epic":"EP-08","dependencies":"TUT-019","status":"Draft","path":"tickets/TUT-020.md"},
+    {"id":"TUT-021","title":"Design system and reusable widgets","epic":"EP-01","dependencies":"TUT-001","status":"Draft","path":"tickets/TUT-021.md"},
+    {"id":"TUT-022","title":"App navigation and dashboard shells","epic":"EP-01","dependencies":"TUT-021","status":"Draft","path":"tickets/TUT-022.md"},
+    {"id":"TUT-023","title":"Login and registration UI","epic":"EP-02","dependencies":"TUT-021, TUT-022","status":"Draft","path":"tickets/TUT-023.md"},
+    {"id":"TUT-024","title":"Student and tutor profile UI","epic":"EP-03","dependencies":"TUT-021, TUT-022","status":"Draft","path":"tickets/TUT-024.md"},
+    {"id":"TUT-025","title":"Tutor discovery and profile details UI","epic":"EP-03","dependencies":"TUT-021, TUT-022","status":"Draft","path":"tickets/TUT-025.md"},
+    {"id":"TUT-026","title":"Weekly availability and time-off UI","epic":"EP-04","dependencies":"TUT-021, TUT-022","status":"Draft","path":"tickets/TUT-026.md"},
+    {"id":"TUT-027","title":"Student booking and slot selection UI","epic":"EP-05","dependencies":"TUT-021, TUT-022, TUT-025","status":"Draft","path":"tickets/TUT-027.md"},
+    {"id":"TUT-028","title":"Student bookings and tutor schedule UI","epic":"EP-06","dependencies":"TUT-021, TUT-022, TUT-027","status":"Draft","path":"tickets/TUT-028.md"},
+    {"id":"TUT-029","title":"Domain models, repository interfaces, and local data foundation","epic":"EP-01","dependencies":"TUT-001","status":"Draft","path":"tickets/TUT-029.md"},
+    {"id":"TUT-030","title":"Local authentication simulation, roles, and profile management","epic":"EP-02","dependencies":"TUT-029","status":"Draft","path":"tickets/TUT-030.md"},
+    {"id":"TUT-031","title":"Local tutor discovery, availability, and 14-day slot generation","epic":"EP-04","dependencies":"TUT-029","status":"Draft","path":"tickets/TUT-031.md"},
+    {"id":"TUT-032","title":"Local booking, overlap protection, cancellation, and rescheduling","epic":"EP-05","dependencies":"TUT-029, TUT-031","status":"Draft","path":"tickets/TUT-032.md"},
+    {"id":"TUT-033","title":"Unit and widget testing","epic":"EP-08","dependencies":"TUT-021 through TUT-032","status":"Draft","path":"tickets/TUT-033.md"},
+    {"id":"TUT-034","title":"Local integration and edge-case testing","epic":"EP-08","dependencies":"TUT-033","status":"Draft","path":"tickets/TUT-034.md"}
   ]
 }
