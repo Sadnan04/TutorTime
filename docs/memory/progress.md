@@ -1,4 +1,4 @@
-﻿# TutorTime Progress
+# TutorTime Progress
 
 ## Current state
 
@@ -6,7 +6,7 @@
 - ADR-001 through ADR-015 recorded.
 - Six reviewer findings resolved by approved decisions.
 - 8 epics and 20 individual tickets created.
-- TUT-001 (Initialize Flutter project) is Ready and under implementation.
+- TUT-001 (Initialize Flutter project) completed and merged into `main` through PR #2.
 - Flutter Android and iOS project structures generated.
 - Flutter dependencies installed successfully.
 - Android emulator build, installation, and launch verified.
@@ -19,6 +19,6 @@
 
 ## Next action
 
-- Review and stage TUT-001 foundation files.
-- Commit and push the feature branch.
-- Open a pull request and obtain review before marking TUT-001 Completed.
+- Review the dependency map and prepare the next Ready ticket.
+- Continue development using a separate feature branch for each ticket.
+- Keep Firebase integration deferred until the UI and local business logic phases are complete.
