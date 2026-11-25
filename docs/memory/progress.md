@@ -1,4 +1,4 @@
-﻿# TutorTime Progress
+# TutorTime Progress
 
 ## Current state
 
@@ -27,11 +27,18 @@
 - Firebase project not configured or connected. Firebase setup and integration remain deferred until local testing is complete.
 - Local authentication and persistence will be prototype implementations, not production-ready multi-user services.
 
+## TUT-021 completion
+
+- TUT-021 (Design system and reusable widgets) implementation completed and merged into `main` through PR #5.
+- Post-merge `flutter analyze` passed with no issues.
+- Post-merge `flutter test` passed: all 52 tests passed.
+- Ticket acceptance criteria and implementation evidence updated.
+- `docs/planning/ticket-index.json` validated: 34 declared tickets, 34 indexed records, and TUT-021 marked Completed.
+
 ## Next action
 
-- Complete and verify the approved documentation updates.
-- Create the 14 new ticket documents (TUT-021–TUT-034) and update the eight specified existing ticket documents.
-- Validate ticket dependencies, index consistency, and documentation changes.
-- Continue with TUT-021 (Design system and reusable widgets) after the documentation roadmap is reviewed and merged.
-- Use a separate feature branch and reviewed pull request for each implementation ticket.
+- Finish and review the TUT-021 documentation completion update on branch `docs/TUT-021-completion`.
+- Merge the documentation update through a reviewed pull request.
+- Begin TUT-022 (App navigation and dashboard shells) after the documentation update is merged.
+- Continue using a separate feature branch and reviewed pull request for each implementation ticket.
 - Keep Firebase integration deferred until the UI, local business logic, and local testing phases are complete.
