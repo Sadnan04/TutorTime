@@ -1,4 +1,4 @@
-# TutorTime Progress
+﻿# TutorTime Progress
 
 ## Current state
 
@@ -19,11 +19,11 @@
 - Documentation roadmap updates are being prepared on branch `feature/TUT-034-local-first-roadmap`.
 - Local-first development sequence approved:
   - Phase 0: Flutter foundation (TUT-001).
-  - Phase 1: Flutter UI (TUT-021–TUT-028).
-  - Phase 2: Local business logic (TUT-029–TUT-032).
-  - Phase 3: Local testing (TUT-033–TUT-034).
-  - Phase 4: Firebase integration (TUT-002–TUT-018).
-  - Phase 5: Final integration testing and handover (TUT-019–TUT-020).
+  - Phase 1: Flutter UI (TUT-021â€“TUT-028).
+  - Phase 2: Local business logic (TUT-029â€“TUT-032).
+  - Phase 3: Local testing (TUT-033â€“TUT-034).
+  - Phase 4: Firebase integration (TUT-002â€“TUT-018).
+  - Phase 5: Final integration testing and handover (TUT-019â€“TUT-020).
 - Firebase project not configured or connected. Firebase setup and integration remain deferred until local testing is complete.
 - Local authentication and persistence will be prototype implementations, not production-ready multi-user services.
 
@@ -35,10 +35,21 @@
 - Ticket acceptance criteria and implementation evidence updated.
 - `docs/planning/ticket-index.json` validated: 34 declared tickets, 34 indexed records, and TUT-021 marked Completed.
 
+## TUT-022 completion
+
+- TUT-022 (App navigation and dashboard shells) implementation completed and merged into `main` through PR #7.
+- Implemented separate student and tutor dashboard shells with four navigation destinations each.
+- Added temporary prototype-only role selection, Material 3 NavigationBar, IndexedStack state preservation, and Android back-navigation behavior.
+- Post-merge `flutter analyze` passed with no issues.
+- Post-merge `flutter test` passed: all 61 tests passed.
+- Dart formatting completed: `dart format .` (32 files checked).
+- Ticket acceptance criteria and implementation evidence updated.
+- `docs/planning/ticket-index.json` validated: 34 declared tickets, 34 indexed records, and TUT-022 marked Completed.
+- Dashboard screenshots were not captured.
+- Firebase authentication and production role verification remain deferred.
+
 ## Next action
 
-- Finish and review the TUT-021 documentation completion update on branch `docs/TUT-021-completion`.
-- Merge the documentation update through a reviewed pull request.
-- Begin TUT-022 (App navigation and dashboard shells) after the documentation update is merged.
+- Begin TUT-023 (Login and registration UI) after reviewing and merging the TUT-022 documentation completion update.
 - Continue using a separate feature branch and reviewed pull request for each implementation ticket.
 - Keep Firebase integration deferred until the UI, local business logic, and local testing phases are complete.
