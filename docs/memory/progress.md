@@ -8,28 +8,26 @@
 - 8 product epics retained.
 - Revised local-first roadmap approved with 34 tickets (TUT-001 through TUT-034).
 - TUT-001 (Initialize Flutter project) completed and merged into `main` through PR #2.
+- TUT-021 (Design system and reusable widgets) completed and merged through PR #5.
+- TUT-022 (App navigation and dashboard shells) completed and merged through PR #7.
+- TUT-023 (Login and registration UI) completed and merged through PR #9.
 - Flutter Android and iOS project structures generated.
 - Flutter dependencies installed successfully.
 - Android emulator build, installation, and launch verified.
 - README setup and run instructions updated.
-- Dart formatting completed: `dart format .` (2 files checked, 0 changed).
-- Static analysis passed: `flutter analyze` (no issues found).
-- Automated tests passed: `flutter test` (1 test passed).
-- Git ignore rules verified for Android and iOS generated/local files.
-- Documentation roadmap updates are being prepared on branch `feature/TUT-034-local-first-roadmap`.
 - Local-first development sequence approved:
   - Phase 0: Flutter foundation (TUT-001).
-  - Phase 1: Flutter UI (TUT-021â€“TUT-028).
-  - Phase 2: Local business logic (TUT-029â€“TUT-032).
-  - Phase 3: Local testing (TUT-033â€“TUT-034).
-  - Phase 4: Firebase integration (TUT-002â€“TUT-018).
-  - Phase 5: Final integration testing and handover (TUT-019â€“TUT-020).
+  - Phase 1: Flutter UI (TUT-021–TUT-028).
+  - Phase 2: Local business logic (TUT-029–TUT-032).
+  - Phase 3: Local testing (TUT-033–TUT-034).
+  - Phase 4: Firebase integration (TUT-002–TUT-018).
+  - Phase 5: Final integration testing and handover (TUT-019–TUT-020).
 - Firebase project not configured or connected. Firebase setup and integration remain deferred until local testing is complete.
 - Local authentication and persistence will be prototype implementations, not production-ready multi-user services.
 
 ## TUT-021 completion
 
-- TUT-021 (Design system and reusable widgets) implementation completed and merged into `main` through PR #5.
+- Implementation completed and merged into `main` through PR #5.
 - Post-merge `flutter analyze` passed with no issues.
 - Post-merge `flutter test` passed: all 52 tests passed.
 - Ticket acceptance criteria and implementation evidence updated.
@@ -37,7 +35,7 @@
 
 ## TUT-022 completion
 
-- TUT-022 (App navigation and dashboard shells) implementation completed and merged into `main` through PR #7.
+- Implementation completed and merged into `main` through PR #7.
 - Implemented separate student and tutor dashboard shells with four navigation destinations each.
 - Added temporary prototype-only role selection, Material 3 NavigationBar, IndexedStack state preservation, and Android back-navigation behavior.
 - Post-merge `flutter analyze` passed with no issues.
@@ -48,8 +46,29 @@
 - Dashboard screenshots were not captured.
 - Firebase authentication and production role verification remain deferred.
 
+## TUT-023 completion
+
+- Login and registration UI implementation completed and merged into `main` through PR #9.
+- Merge commit: `a4244aa`.
+- Welcome screen provides Login and Create Account actions; direct dashboard navigation was removed.
+- Login and registration screens include client-side validation, password visibility controls, role selection, and navigation.
+- Password recovery is represented by a non-functional placeholder.
+- Form submissions display prototype notices and do not claim successful authentication or account creation.
+- Shared AppButton loading and disabled behavior is covered by `test/core/widgets/app_button_test.dart`.
+- Login widget tests are in `test/features/auth/login_screen_test.dart`.
+- Registration widget tests are in `test/features/auth/registration_screen_test.dart`.
+- Screenshots verified: `docs/evidence/TUT-023/welcome.png`, `login.png`, and `registration.png`.
+- Dart formatting passed: 38 files checked, 0 changed.
+- `flutter analyze` passed with no issues.
+- `flutter test` passed: all 77 tests passed.
+- Post-merge analysis and all 77 tests passed again on `main`.
+- All 24 ticket acceptance criteria reviewed and checked.
+- `docs/planning/ticket-index.json` validated: 34 declared tickets, 34 indexed records, 34 unique IDs, and TUT-023 marked Completed.
+- Firebase authentication, persistent accounts, and real password recovery remain out of scope.
+
 ## Next action
 
-- Begin TUT-023 (Login and registration UI) after reviewing and merging the TUT-022 documentation completion update.
+- Begin TUT-024 (Student and Tutor Profile UI) after merging the TUT-023 documentation completion update.
+- Review the TUT-024 scope and mark it Ready before implementation.
 - Continue using a separate feature branch and reviewed pull request for each implementation ticket.
 - Keep Firebase integration deferred until the UI, local business logic, and local testing phases are complete.
