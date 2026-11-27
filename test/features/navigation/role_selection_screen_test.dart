@@ -1,36 +1,48 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tutortime/features/auth/presentation/screens/login_screen.dart';
+import 'package:tutortime/features/auth/presentation/screens/registration_screen.dart';
 import 'package:tutortime/main.dart';
 
 void main() {
-  testWidgets('Student selection opens the student dashboard', (
+  testWidgets('Welcome screen displays authentication options', (
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(const TutorTimeApp());
 
-    await tester.tap(find.text('Continue as Student'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Student Dashboard'), findsOneWidget);
-    expect(find.text('Welcome, Student!'), findsOneWidget);
-    expect(find.byType(NavigationBar), findsOneWidget);
-    expect(find.byType(NavigationDestination), findsNWidgets(4));
+    expect(find.text('Welcome to TutorTime'), findsOneWidget);
+    expect(find.text('Login'), findsOneWidget);
+    expect(find.text('Create Account'), findsOneWidget);
+    expect(find.text('Choose your experience'), findsNothing);
+    expect(find.text('Student Dashboard'), findsNothing);
+    expect(find.text('Tutor Dashboard'), findsNothing);
   });
 
-  testWidgets('Tutor selection opens the tutor dashboard', (
+  testWidgets('Login button opens the login screen', (
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(const TutorTimeApp());
 
-    await tester.ensureVisible(find.text('Continue as Tutor'));
+    await tester.tap(find.text('Login'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Continue as Tutor'));
+    expect(find.byType(LoginScreen), findsOneWidget);
+    expect(find.text('Forgot Password?'), findsOneWidget);
+  });
+
+  testWidgets('Create Account button opens registration screen', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(const TutorTimeApp());
+
+    await tester.ensureVisible(find.text('Create Account'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Create Account'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Tutor Dashboard'), findsOneWidget);
-    expect(find.text('Welcome, Tutor!'), findsOneWidget);
-    expect(find.byType(NavigationBar), findsOneWidget);
-    expect(find.byType(NavigationDestination), findsNWidgets(4));
+    expect(find.byType(RegistrationScreen), findsOneWidget);
+    expect(find.text('Create your account'), findsOneWidget);
+    expect(find.text('I want to join as'), findsOneWidget);
+    expect(find.text('Student'), findsOneWidget);
+    expect(find.text('Tutor'), findsOneWidget);
   });
 }

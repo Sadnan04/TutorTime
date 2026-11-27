@@ -1,119 +1,105 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_card.dart';
-import 'student_dashboard_screen.dart';
-import 'tutor_dashboard_screen.dart';
+import '../../../auth/presentation/screens/login_screen.dart';
+import '../../../auth/presentation/screens/registration_screen.dart';
+import '../../../auth/presentation/widgets/auth_header.dart';
 
 class RoleSelectionScreen extends StatelessWidget {
   const RoleSelectionScreen({super.key});
 
-  void _openStudentDashboard(BuildContext context) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const StudentDashboardScreen()),
-    );
+  void _openLogin(BuildContext context) {
+    Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => const LoginScreen()));
   }
 
-  void _openTutorDashboard(BuildContext context) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const TutorDashboardScreen()),
-    );
+  void _openRegistration(BuildContext context) {
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => const RegistrationScreen()));
   }
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
     return Scaffold(
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
+            padding: const EdgeInsets.all(AppSpacing.lg),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 480),
               child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Icon(
-                    Icons.school_rounded,
-                    size: 64,
-                    color: Theme.of(context).colorScheme.primary,
-                  ),
-                  const SizedBox(height: 20),
+                  const AuthHeader(),
+                  const SizedBox(height: AppSpacing.xxl),
                   Text(
-                    'TutorTime',
+                    'Welcome to TutorTime',
                     textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.headlineLarge,
+                    style: theme.textTheme.headlineMedium,
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: AppSpacing.sm),
                   Text(
-                    'Learn together. Grow together.',
+                    'Connect with tutors, share knowledge, and grow together.',
                     textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.bodyLarge,
+                    style: theme.textTheme.bodyLarge,
                   ),
-                  const SizedBox(height: 32),
-                  Text(
-                    'Choose your experience',
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: AppSpacing.xl),
                   AppCard(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        const Icon(Icons.person_rounded, size: 36),
-                        const SizedBox(height: 12),
+                        const Icon(Icons.login_rounded, size: 40),
+                        const SizedBox(height: AppSpacing.md),
                         Text(
-                          'I am a Student',
+                          'Already a member?',
                           textAlign: TextAlign.center,
-                          style: Theme.of(context).textTheme.titleMedium,
+                          style: theme.textTheme.titleMedium,
                         ),
-                        const SizedBox(height: 8),
-                        const Text(
-                          'Discover tutors and manage your bookings.',
-                          textAlign: TextAlign.center,
-                        ),
-                        const SizedBox(height: 16),
+                        const SizedBox(height: AppSpacing.md),
                         AppButton(
-                          label: 'Continue as Student',
-                          onPressed: () => _openStudentDashboard(context),
+                          label: 'Login',
+                          onPressed: () => _openLogin(context),
                           isExpanded: true,
+                          icon: Icons.login_rounded,
                         ),
                       ],
                     ),
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: AppSpacing.md),
                   AppCard(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        const Icon(Icons.school_rounded, size: 36),
-                        const SizedBox(height: 12),
+                        const Icon(Icons.person_add_alt_rounded, size: 40),
+                        const SizedBox(height: AppSpacing.md),
                         Text(
-                          'I am a Tutor',
+                          'New to TutorTime?',
                           textAlign: TextAlign.center,
-                          style: Theme.of(context).textTheme.titleMedium,
+                          style: theme.textTheme.titleMedium,
                         ),
-                        const SizedBox(height: 8),
-                        const Text(
-                          'Manage your schedule and teaching availability.',
-                          textAlign: TextAlign.center,
-                        ),
-                        const SizedBox(height: 16),
+                        const SizedBox(height: AppSpacing.md),
                         AppButton(
-                          label: 'Continue as Tutor',
-                          onPressed: () => _openTutorDashboard(context),
+                          label: 'Create Account',
+                          variant: AppButtonVariant.secondary,
+                          onPressed: () => _openRegistration(context),
                           isExpanded: true,
+                          icon: Icons.person_add_alt_rounded,
                         ),
                       ],
                     ),
                   ),
-                  const SizedBox(height: 24),
+                  const SizedBox(height: AppSpacing.xl),
                   Text(
-                    'Prototype mode: role selection is temporary and '
-                    'does not create or verify an account.',
+                    'Prototype mode: authentication and account creation are not available yet. No account is created or verified.',
                     textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.bodySmall,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
                   ),
                 ],
               ),
