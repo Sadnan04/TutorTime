@@ -1,5 +1,6 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 
+import '../../../profile/presentation/screens/student_profile_screen.dart';
 import '../widgets/dashboard_placeholder.dart';
 import '../widgets/dashboard_shell.dart';
 
@@ -51,13 +52,7 @@ class StudentDashboardScreen extends StatelessWidget {
           label: 'Profile',
           icon: Icons.person_outline_rounded,
           selectedIcon: Icons.person_rounded,
-          page: DashboardPlaceholder(
-            title: 'Student Profile',
-            description:
-                'Manage your personal information and '
-                'learning preferences.',
-            icon: Icons.account_circle_rounded,
-          ),
+          page: StudentProfileScreen(),
         ),
       ],
     );

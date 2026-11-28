@@ -1,5 +1,6 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 
+import '../../../profile/presentation/screens/tutor_profile_screen.dart';
 import '../widgets/dashboard_placeholder.dart';
 import '../widgets/dashboard_shell.dart';
 
@@ -51,13 +52,7 @@ class TutorDashboardScreen extends StatelessWidget {
           label: 'Profile',
           icon: Icons.person_outline_rounded,
           selectedIcon: Icons.person_rounded,
-          page: DashboardPlaceholder(
-            title: 'Tutor Profile',
-            description:
-                'Manage your tutor information and '
-                'teaching profile.',
-            icon: Icons.account_circle_rounded,
-          ),
+          page: TutorProfileScreen(),
         ),
       ],
     );
