@@ -25,7 +25,7 @@
     {"id":"TUT-021","title":"Design system and reusable widgets","epic":"EP-01","dependencies":"TUT-001","status":"Completed","path":"tickets/TUT-021.md"},
     {"id":"TUT-022","title":"App navigation and dashboard shells","epic":"EP-01","dependencies":"TUT-021","status":"Completed","path":"tickets/TUT-022.md"},
     {"id":"TUT-023","title":"Login and registration UI","epic":"EP-02","dependencies":"TUT-021, TUT-022","status":"Completed","path":"tickets/TUT-023.md"},
-    {"id":"TUT-024","title":"Student and tutor profile UI","epic":"EP-03","dependencies":"TUT-021, TUT-022","status":"Draft","path":"tickets/TUT-024.md"},
+    {"id":"TUT-024","title":"Student and tutor profile UI","epic":"EP-03","dependencies":"TUT-021, TUT-022","status":"Ready","path":"tickets/TUT-024.md"},
     {"id":"TUT-025","title":"Tutor discovery and profile details UI","epic":"EP-03","dependencies":"TUT-021, TUT-022","status":"Draft","path":"tickets/TUT-025.md"},
     {"id":"TUT-026","title":"Weekly availability and time-off UI","epic":"EP-04","dependencies":"TUT-021, TUT-022","status":"Draft","path":"tickets/TUT-026.md"},
     {"id":"TUT-027","title":"Student booking and slot selection UI","epic":"EP-05","dependencies":"TUT-021, TUT-022, TUT-025","status":"Draft","path":"tickets/TUT-027.md"},
