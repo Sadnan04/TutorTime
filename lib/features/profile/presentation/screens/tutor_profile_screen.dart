@@ -95,6 +95,8 @@ class _TutorProfileScreenState extends State<TutorProfileScreen> {
   @override
   Widget build(BuildContext context) {
     return SingleChildScrollView(
+      primary: true,
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.all(AppSpacing.lg),
       child: Center(
         child: ConstrainedBox(
