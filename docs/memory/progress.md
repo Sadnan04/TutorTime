@@ -11,6 +11,7 @@
 - TUT-021 (Design system and reusable widgets) completed and merged through PR #5.
 - TUT-022 (App navigation and dashboard shells) completed and merged through PR #7.
 - TUT-023 (Login and registration UI) completed and merged through PR #9.
+- TUT-024 (Student and Tutor Profile UI) completed and merged through implementation PR #11 and its follow-up PR.
 - Flutter Android and iOS project structures generated.
 - Flutter dependencies installed successfully.
 - Android emulator build, installation, and launch verified.
@@ -66,9 +67,20 @@
 - `docs/planning/ticket-index.json` validated: 34 declared tickets, 34 indexed records, 34 unique IDs, and TUT-023 marked Completed.
 - Firebase authentication, persistent accounts, and real password recovery remain out of scope.
 
+## TUT-024 completion
+
+- Student and tutor profile UI completed and merged into `main`.
+- All 23 acceptance criteria reviewed and checked.
+- Student and tutor screenshots recorded under `docs/evidence/TUT-024/`.
+- `flutter analyze` passed with no issues.
+- `flutter test` passed: all 101 tests passed.
+- Dart formatting passed for the reviewed files.
+- Profile implementation scan found no Firebase, remote-service, or persistent-storage calls.
+- Tutor profile scrolling regression test added and verified.
+- Ticket index updated with TUT-024 marked Completed.
+
 ## Next action
 
-- Begin TUT-024 (Student and Tutor Profile UI) after merging the TUT-023 documentation completion update.
-- Review the TUT-024 scope and mark it Ready before implementation.
+- Review TUT-025 (Tutor discovery and profile details UI), currently Draft, before deciding whether to mark it Ready.
 - Continue using a separate feature branch and reviewed pull request for each implementation ticket.
 - Keep Firebase integration deferred until the UI, local business logic, and local testing phases are complete.
