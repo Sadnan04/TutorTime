@@ -198,4 +198,17 @@ void main() {
       findsOneWidget,
     );
   });
+  testWidgets('scrolls tutor profile when swiped upward', (tester) async {
+    await tester.pumpWidget(buildTestApp());
+
+    final scrollView = find.byType(SingleChildScrollView);
+    final hourlyNote = find.text('Hourly note');
+    final positionBefore = tester.getTopLeft(hourlyNote).dy;
+
+    await tester.drag(scrollView, const Offset(0, -500));
+    await tester.pumpAndSettle();
+
+    final positionAfter = tester.getTopLeft(hourlyNote).dy;
+    expect(positionAfter, lessThan(positionBefore));
+  });
 }
