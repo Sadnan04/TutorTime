@@ -28,7 +28,8 @@ void main() {
     );
 
     expect(navigationBar.selectedIndex, 1);
-    expect(find.text('Find Tutors'), findsNWidgets(2));
+    expect(find.text('Find Tutors'), findsOneWidget);
+    expect(find.text('Discover tutors'), findsOneWidget);
   });
 
   testWidgets('Android Back from another tab returns to Home', (
