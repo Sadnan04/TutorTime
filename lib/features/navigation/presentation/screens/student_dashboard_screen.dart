@@ -1,6 +1,7 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 
 import '../../../profile/presentation/screens/student_profile_screen.dart';
+import '../../../tutor_discovery/presentation/screens/tutor_discovery_screen.dart';
 import '../widgets/dashboard_placeholder.dart';
 import '../widgets/dashboard_shell.dart';
 
@@ -28,13 +29,7 @@ class StudentDashboardScreen extends StatelessWidget {
           label: 'Find Tutors',
           icon: Icons.search_rounded,
           selectedIcon: Icons.person_search_rounded,
-          page: DashboardPlaceholder(
-            title: 'Find Tutors',
-            description:
-                'Discover tutors and explore the subjects '
-                'you want to learn.',
-            icon: Icons.person_search_rounded,
-          ),
+          page: TutorDiscoveryScreen(),
         ),
         DashboardDestination(
           label: 'Bookings',
