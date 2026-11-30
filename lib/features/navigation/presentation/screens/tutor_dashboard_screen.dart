@@ -1,5 +1,6 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 
+import '../../../availability/presentation/screens/availability_screen.dart';
 import '../../../profile/presentation/screens/tutor_profile_screen.dart';
 import '../widgets/dashboard_placeholder.dart';
 import '../widgets/dashboard_shell.dart';
@@ -40,13 +41,7 @@ class TutorDashboardScreen extends StatelessWidget {
           label: 'Availability',
           icon: Icons.schedule_outlined,
           selectedIcon: Icons.schedule_rounded,
-          page: DashboardPlaceholder(
-            title: 'Manage Availability',
-            description:
-                'Set your weekly teaching hours and '
-                'manage time off.',
-            icon: Icons.access_time_rounded,
-          ),
+          page: AvailabilityScreen(),
         ),
         DashboardDestination(
           label: 'Profile',
