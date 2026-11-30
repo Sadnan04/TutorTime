@@ -44,6 +44,7 @@ void main() {
     );
 
     expect(navigationBar.selectedIndex, 2);
-    expect(find.text('Manage Availability'), findsOneWidget);
+    expect(find.text('Weekly availability'), findsOneWidget);
+    expect(find.text('Planned time off'), findsOneWidget);
   });
 }
