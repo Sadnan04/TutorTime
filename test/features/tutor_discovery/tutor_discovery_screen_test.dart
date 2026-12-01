@@ -81,7 +81,7 @@ void main() {
     expect(find.text('Nusrat Jahan'), findsOneWidget);
   });
 
-  testWidgets('opens tutor details and shows booking placeholder', (
+  testWidgets('opens tutor details and navigates to booking selection', (
     tester,
   ) async {
     await tester.pumpWidget(createTestWidget());
@@ -99,10 +99,10 @@ void main() {
     await tester.tap(find.text('Continue to booking'));
     await tester.pumpAndSettle();
 
-    expect(
-      find.text('Booking is not available in this prototype yet.'),
-      findsOneWidget,
-    );
+    expect(find.text('Select a session'), findsOneWidget);
+    expect(find.text('Choose a date'), findsOneWidget);
+    expect(find.text('Available sample times'), findsOneWidget);
+    expect(find.text('Rayhanul Islam'), findsOneWidget);
   });
   testWidgets('clears the selected subject filter and restores all tutors', (
     tester,
