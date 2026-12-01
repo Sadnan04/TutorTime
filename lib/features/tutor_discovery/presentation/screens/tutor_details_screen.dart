@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_card.dart';
+import '../../../booking/presentation/screens/booking_screen.dart';
 import '../../domain/tutor.dart';
 
 class TutorDetailsScreen extends StatelessWidget {
@@ -103,11 +104,9 @@ class TutorDetailsScreen extends StatelessWidget {
               label: 'Continue to booking',
               isExpanded: true,
               onPressed: () {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text(
-                      'Booking is not available in this prototype yet.',
-                    ),
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => BookingScreen(tutor: tutor),
                   ),
                 );
               },
