@@ -97,3 +97,54 @@ setting changes.
 
 See `AGENTS.md` for the initial folder convention. The team may refine
 it through a reviewed ADR.
+
+## Domain model and local data foundation
+
+Core domain models are independent of Firebase and represent the
+application's business concepts:
+
+- `AppUser`, `StudentProfile`, and `TutorProfile`.
+- `WeeklyAvailability`, `AvailabilityInterval`, and `TimeOff`.
+- `Booking` and `BookingEvent`, with explicit role, status, and event
+  type enums.
+
+Repository interfaces define contracts independently of the storage
+technology. The local data layer provides in-memory implementations
+for authentication, tutor profiles, availability, and bookings.
+These implementations support development and testing and can be
+replaced by Firebase-backed implementations without changing the
+domain models or repository contracts.
+
+Representative seed data is provided for local development and tests.
+It contains no user passwords or production credentials.
+
+## Serialization boundary
+
+Serialization belongs in `core/data/serialization`, not in the domain
+layer. Mapper classes convert domain models to and from primitive
+maps, keeping Firebase-specific serialization concerns outside the
+domain.
+
+- Enum values use explicit stable strings.
+- Unknown enum values are rejected with a `FormatException`.
+- Collection fields restored by mappers are unmodifiable.
+- Date-time instants are serialized as UTC ISO 8601 strings and
+  restored as UTC `DateTime` values.
+- Weekly availability retains its IANA `timeZoneId`; it must not be
+  treated as a UTC offset.
+
+A future Firebase data source can use these mappers at its persistence
+boundary without introducing Firebase dependencies into domain
+models or repository interfaces.
+
+## Booking snapshots
+
+A booking stores snapshots of the tutor's displayed name, hourly rate,
+and currency at the time of booking. These values describe the agreed
+booking details and must remain unchanged if the tutor later edits
+their profile or pricing.
+
+Booking start and end values represent concrete UTC instants. Weekly
+availability remains a recurring local schedule interpreted using the
+tutor's IANA timezone. This distinction prevents existing appointments
+from shifting when timezone settings or profile details change.
