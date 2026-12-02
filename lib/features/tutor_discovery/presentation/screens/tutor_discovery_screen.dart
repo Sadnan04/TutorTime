@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/providers/tutor_discovery_scope.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/widgets/app_empty_state.dart';
 import '../../../../core/widgets/app_text_field.dart';
-import '../../data/mock_tutors.dart';
 import '../../domain/tutor.dart';
 import '../widgets/tutor_card.dart';
 import 'tutor_details_screen.dart';
@@ -20,28 +20,34 @@ class _TutorDiscoveryScreenState extends State<TutorDiscoveryScreen> {
   String _searchQuery = '';
   String? _selectedSubject;
 
-  List<String> get _subjects {
-    final subjects = mockTutors
-        .expand((tutor) => tutor.subjects)
-        .toSet()
-        .toList();
-    subjects.sort();
-    return subjects;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        TutorDiscoveryScope.of(context).loadTutors();
+      }
+    });
   }
 
-  List<Tutor> get _filteredTutors {
-    final query = _searchQuery.trim().toLowerCase();
-    return mockTutors.where((tutor) {
-      final matchesSearch =
-          query.isEmpty ||
-          tutor.name.toLowerCase().contains(query) ||
-          tutor.subjects.any(
-            (subject) => subject.toLowerCase().contains(query),
-          );
-      final matchesSubject =
-          _selectedSubject == null || tutor.subjects.contains(_selectedSubject);
-      return matchesSearch && matchesSubject;
+  List<Tutor> _toUiTutors() {
+    final provider = TutorDiscoveryScope.of(context);
+    return provider.tutors.map((item) {
+      return Tutor(
+        id: item.userId,
+        name: item.name,
+        subjects: item.subjects,
+        biography: item.biography,
+        sessionMinutes: item.sessionMinutes,
+        hourlyNote:
+            '${item.currency} ${item.hourlyRate.toStringAsFixed(0)}/hour',
+      );
     }).toList();
+  }
+
+  void _loadTutors() {
+    TutorDiscoveryScope.of(context)
+        .loadTutors(searchQuery: _searchQuery, subject: _selectedSubject);
   }
 
   void _clearFilters() {
@@ -50,6 +56,7 @@ class _TutorDiscoveryScreenState extends State<TutorDiscoveryScreen> {
       _selectedSubject = null;
       _searchController.clear();
     });
+    _loadTutors();
   }
 
   void _openDetails(Tutor tutor) {
@@ -67,7 +74,8 @@ class _TutorDiscoveryScreenState extends State<TutorDiscoveryScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final tutors = _filteredTutors;
+    final provider = TutorDiscoveryScope.of(context);
+    final tutors = _toUiTutors();
 
     return Padding(
       padding: const EdgeInsets.all(AppSpacing.md),
@@ -87,7 +95,8 @@ class _TutorDiscoveryScreenState extends State<TutorDiscoveryScreen> {
             hintText: 'Search by name or subject',
             prefixIcon: const Icon(Icons.search_rounded),
             onChanged: (value) {
-              setState(() => _searchQuery = value);
+              _searchQuery = value;
+              _loadTutors();
             },
           ),
           const SizedBox(height: AppSpacing.sm),
@@ -102,7 +111,7 @@ class _TutorDiscoveryScreenState extends State<TutorDiscoveryScreen> {
                 value: null,
                 child: Text('All subjects'),
               ),
-              ..._subjects.map(
+              ...provider.availableSubjects.map(
                 (subject) => DropdownMenuItem<String>(
                   value: subject,
                   child: Text(subject),
@@ -111,6 +120,7 @@ class _TutorDiscoveryScreenState extends State<TutorDiscoveryScreen> {
             ],
             onChanged: (value) {
               setState(() => _selectedSubject = value);
+              _loadTutors();
             },
           ),
           const SizedBox(height: AppSpacing.sm),
@@ -126,7 +136,28 @@ class _TutorDiscoveryScreenState extends State<TutorDiscoveryScreen> {
             ),
           const SizedBox(height: AppSpacing.xs),
           Expanded(
-            child: tutors.isEmpty
+            child: provider.isLoading
+                ? const Center(child: CircularProgressIndicator())
+                : provider.errorMessage != null
+                ? Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.error_outline_rounded, size: 40),
+                        const SizedBox(height: AppSpacing.sm),
+                        Text(
+                          provider.errorMessage!,
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: AppSpacing.sm),
+                        FilledButton(
+                          onPressed: _loadTutors,
+                          child: const Text('Try again'),
+                        ),
+                      ],
+                    ),
+                  )
+                : tutors.isEmpty
                 ? AppEmptyState(
                     title: 'No tutors found',
                     message:

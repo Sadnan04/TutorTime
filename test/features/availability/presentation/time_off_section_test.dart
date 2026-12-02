@@ -37,7 +37,7 @@ void main() {
       ),
     );
 
-    expect(find.text('10/01/2027 – 12/01/2027'), findsOneWidget);
+    expect(find.text('10/01/2027 \u2013 12/01/2027'), findsOneWidget);
     expect(find.text('Personal leave'), findsOneWidget);
   });
 

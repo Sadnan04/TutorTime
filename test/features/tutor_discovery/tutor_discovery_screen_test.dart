@@ -1,64 +1,86 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'package:tutortime/core/data/repositories/in_memory_tutor_repository.dart';
+import 'package:tutortime/core/data/seed_data.dart';
+import 'package:tutortime/core/providers/tutor_discovery_scope.dart';
+import 'package:tutortime/features/tutor_discovery/data/tutor_discovery_service.dart';
+import 'package:tutortime/features/tutor_discovery/tutor_discovery_provider.dart';
 import 'package:tutortime/features/tutor_discovery/presentation/screens/tutor_discovery_screen.dart';
 
-void main() {
-  Widget createTestWidget() {
-    return const MaterialApp(home: Scaffold(body: TutorDiscoveryScreen()));
+Future<Widget> createTestWidget() async {
+  final repository = InMemoryTutorRepository();
+
+  for (final profile in SeedData.tutorProfiles) {
+    await repository.saveTutorProfile(profile);
   }
 
-  testWidgets('displays the discovery screen and tutor cards', (tester) async {
-    await tester.pumpWidget(createTestWidget());
+  final provider = TutorDiscoveryProvider(
+    TutorDiscoveryService(
+      tutorRepository: repository,
+      users: SeedData.users,
+    ),
+  );
+
+  return TutorDiscoveryScope(
+    notifier: provider,
+    child: const MaterialApp(
+      home: Scaffold(body: TutorDiscoveryScreen()),
+    ),
+  );
+}
+
+void main() {
+  testWidgets('displays seeded tutors from the local repository', (
+    tester,
+  ) async {
+    await tester.pumpWidget(await createTestWidget());
+    await tester.pumpAndSettle();
 
     expect(find.text('Discover tutors'), findsOneWidget);
     expect(find.text('Search tutors', findRichText: true), findsOneWidget);
-    expect(find.text('Rayhanul Islam'), findsOneWidget);
     expect(find.text('Nusrat Jahan'), findsOneWidget);
+    expect(find.text('Fahim Ahmed'), findsOneWidget);
   });
 
   testWidgets('searches tutors by name', (tester) async {
-    await tester.pumpWidget(createTestWidget());
-
-    await tester.enterText(find.byType(TextFormField), 'Rayhanul');
+    await tester.pumpWidget(await createTestWidget());
     await tester.pumpAndSettle();
 
-    expect(find.text('Rayhanul Islam'), findsOneWidget);
-    expect(find.text('Nusrat Jahan'), findsNothing);
+    await tester.enterText(find.byType(TextFormField), 'Nusrat');
+    await tester.pumpAndSettle();
+
+    expect(find.text('Nusrat Jahan'), findsOneWidget);
+    expect(find.text('Fahim Ahmed'), findsNothing);
   });
 
   testWidgets('searches tutors by subject', (tester) async {
-    await tester.pumpWidget(createTestWidget());
-
-    await tester.enterText(find.byType(TextFormField), 'Java');
+    await tester.pumpWidget(await createTestWidget());
     await tester.pumpAndSettle();
 
-    expect(find.text('Tanvir Ahmed'), findsOneWidget);
-    expect(find.text('Rayhanul Islam'), findsNothing);
+    await tester.enterText(find.byType(TextFormField), 'Flutter');
+    await tester.pumpAndSettle();
+
+    expect(find.text('Nusrat Jahan'), findsOneWidget);
+    expect(find.text('Fahim Ahmed'), findsNothing);
   });
 
   testWidgets('filters tutors by selected subject', (tester) async {
-    await tester.pumpWidget(createTestWidget());
+    await tester.pumpWidget(await createTestWidget());
+    await tester.pumpAndSettle();
 
     await tester.tap(find.byType(DropdownButtonFormField<String>));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Mathematics').last);
     await tester.pumpAndSettle();
 
-    expect(find.text('Rayhanul Islam'), findsOneWidget);
-    await tester.scrollUntilVisible(
-      find.text('Mahmud Hasan'),
-      300,
-      scrollable: find.byType(Scrollable).last,
-    );
-    expect(find.text('Mahmud Hasan'), findsOneWidget);
+    expect(find.text('Fahim Ahmed'), findsOneWidget);
     expect(find.text('Nusrat Jahan'), findsNothing);
-    expect(find.text('Tanvir Ahmed'), findsNothing);
-    expect(find.text('Farhana Rahman'), findsNothing);
-    expect(find.text('Samia Akter'), findsNothing);
   });
 
   testWidgets('shows an empty state when no tutors match', (tester) async {
-    await tester.pumpWidget(createTestWidget());
+    await tester.pumpWidget(await createTestWidget());
+    await tester.pumpAndSettle();
 
     await tester.enterText(find.byType(TextFormField), 'NoSuchTutor');
     await tester.pumpAndSettle();
@@ -67,26 +89,28 @@ void main() {
     expect(find.text('Clear filters'), findsOneWidget);
   });
 
-  testWidgets('clears the search and restores tutor results', (tester) async {
-    await tester.pumpWidget(createTestWidget());
-
-    await tester.enterText(find.byType(TextFormField), 'Java');
+  testWidgets('clears search and restores tutor results', (tester) async {
+    await tester.pumpWidget(await createTestWidget());
     await tester.pumpAndSettle();
-    expect(find.text('Tanvir Ahmed'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextFormField), 'Flutter');
+    await tester.pumpAndSettle();
+    expect(find.text('Fahim Ahmed'), findsNothing);
 
     await tester.tap(find.text('Clear filters'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Rayhanul Islam'), findsOneWidget);
     expect(find.text('Nusrat Jahan'), findsOneWidget);
+    expect(find.text('Fahim Ahmed'), findsOneWidget);
   });
 
   testWidgets('opens tutor details and navigates to booking selection', (
     tester,
   ) async {
-    await tester.pumpWidget(createTestWidget());
+    await tester.pumpWidget(await createTestWidget());
+    await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Rayhanul Islam'));
+    await tester.tap(find.text('Nusrat Jahan'));
     await tester.pumpAndSettle();
 
     expect(find.text('Tutor details'), findsOneWidget);
@@ -102,26 +126,28 @@ void main() {
     expect(find.text('Select a session'), findsOneWidget);
     expect(find.text('Choose a date'), findsOneWidget);
     expect(find.text('Available sample times'), findsOneWidget);
-    expect(find.text('Rayhanul Islam'), findsOneWidget);
+    expect(find.text('Nusrat Jahan'), findsOneWidget);
   });
+
   testWidgets('clears the selected subject filter and restores all tutors', (
     tester,
   ) async {
-    await tester.pumpWidget(createTestWidget());
+    await tester.pumpWidget(await createTestWidget());
+    await tester.pumpAndSettle();
 
     await tester.tap(find.byType(DropdownButtonFormField<String>));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Mathematics').last);
     await tester.pumpAndSettle();
 
-    expect(find.text('Rayhanul Islam'), findsOneWidget);
+    expect(find.text('Fahim Ahmed'), findsOneWidget);
     expect(find.text('Nusrat Jahan'), findsNothing);
 
     await tester.tap(find.text('Clear filters'));
     await tester.pumpAndSettle();
 
     expect(find.text('All subjects'), findsOneWidget);
-    expect(find.text('Rayhanul Islam'), findsOneWidget);
     expect(find.text('Nusrat Jahan'), findsOneWidget);
+    expect(find.text('Fahim Ahmed'), findsOneWidget);
   });
 }
