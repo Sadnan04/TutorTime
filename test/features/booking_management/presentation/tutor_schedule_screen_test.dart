@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tutortime/core/data/repositories/in_memory_booking_repository.dart';
 import 'package:tutortime/core/domain/booking.dart';
@@ -10,7 +10,8 @@ void main() {
   late Booking testBooking;
 
   setUp(() {
-    final start = DateTime.now().add(const Duration(hours: 2));
+    final now = DateTime.now();
+    final start = DateTime(now.year, now.month, now.day, 12);
 
     testBooking = Booking(
       id: 'test-booking',
@@ -34,10 +35,7 @@ void main() {
 
   Widget createTestWidget() {
     return MaterialApp(
-      home: TutorScheduleScreen(
-        repository: repository,
-        tutorId: 'tutor-001',
-      ),
+      home: TutorScheduleScreen(repository: repository, tutorId: 'tutor-001'),
     );
   }
 
@@ -66,10 +64,9 @@ void main() {
 
     expect(find.text('Flutter'), findsOneWidget);
 
-    final expectedSessionDate =
-        MaterialLocalizations.of(
-          tester.element(find.byType(TutorScheduleScreen)),
-        ).formatMediumDate(testBooking.startAt.toLocal());
+    final expectedSessionDate = MaterialLocalizations.of(
+      tester.element(find.byType(TutorScheduleScreen)),
+    ).formatMediumDate(testBooking.startAt.toLocal());
 
     expect(find.text(expectedSessionDate), findsOneWidget);
 
@@ -109,10 +106,7 @@ void main() {
     await tester.tap(find.text('Confirm'));
     await tester.pumpAndSettle();
 
-    expect(
-      find.text('Prototype only: No-show was not saved.'),
-      findsOneWidget,
-    );
+    expect(find.text('Prototype only: No-show was not saved.'), findsOneWidget);
   });
   testWidgets('requires a cancellation reason and confirms cancellation', (
     tester,
@@ -146,7 +140,3 @@ void main() {
     );
   });
 }
-
-
-
-

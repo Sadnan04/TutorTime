@@ -3,11 +3,17 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tutortime/features/availability/presentation/widgets/time_off_section.dart';
 
 void main() {
-  Widget createTestWidget({List<TimeOffEntry> entries = const []}) {
+  Widget createTestWidget({
+    List<TimeOffEntry> entries = const [],
+    ValueChanged<List<TimeOffEntry>>? onChanged,
+  }) {
     return MaterialApp(
       home: Scaffold(
         body: SingleChildScrollView(
-          child: TimeOffSection(initialEntries: entries, onChanged: (_) {}),
+          child: TimeOffSection(
+            initialEntries: entries,
+            onChanged: onChanged ?? (_) {},
+          ),
         ),
       ),
     );
@@ -89,5 +95,51 @@ void main() {
 
     expect(updatedEntries, isEmpty);
     expect(find.text('No planned time off.'), findsOneWidget);
+  });
+  testWidgets('does not add an entry when the start date picker is cancelled', (
+    WidgetTester tester,
+  ) async {
+    List<TimeOffEntry>? updatedEntries;
+
+    await tester.pumpWidget(
+      createTestWidget(onChanged: (entries) => updatedEntries = entries),
+    );
+
+    await tester.tap(find.text('Add time off'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    expect(updatedEntries, isNull);
+    expect(find.text('No planned time off.'), findsOneWidget);
+  });
+
+  testWidgets('adds a time-off entry and notifies the parent', (
+    WidgetTester tester,
+  ) async {
+    List<TimeOffEntry>? updatedEntries;
+
+    await tester.pumpWidget(
+      createTestWidget(onChanged: (entries) => updatedEntries = entries),
+    );
+
+    await tester.tap(find.text('Add time off'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField), 'Personal leave');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    expect(updatedEntries, hasLength(1));
+    expect(updatedEntries!.first.reason, 'Personal leave');
+    expect(updatedEntries!.first.id, isNotNull);
+    expect(updatedEntries!.first.startDate, updatedEntries!.first.endDate);
   });
 }
