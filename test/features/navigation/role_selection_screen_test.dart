@@ -1,13 +1,28 @@
 import 'package:flutter_test/flutter_test.dart';
+
+import 'package:tutortime/core/data/repositories/in_memory_auth_repository.dart';
+import 'package:tutortime/core/data/repositories/in_memory_student_repository.dart';
+import 'package:tutortime/core/data/repositories/in_memory_tutor_repository.dart';
+import 'package:tutortime/core/providers/auth_provider.dart';
 import 'package:tutortime/features/auth/presentation/screens/login_screen.dart';
 import 'package:tutortime/features/auth/presentation/screens/registration_screen.dart';
 import 'package:tutortime/main.dart';
+
+AuthProvider createTestAuthProvider() {
+  return AuthProvider(
+    authRepository: InMemoryAuthRepository(),
+    studentRepository: InMemoryStudentRepository(),
+    tutorRepository: InMemoryTutorRepository(),
+  );
+}
 
 void main() {
   testWidgets('Welcome screen displays authentication options', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(const TutorTimeApp());
+    await tester.pumpWidget(
+      TutorTimeApp(authProvider: createTestAuthProvider()),
+    );
 
     expect(find.text('Welcome to TutorTime'), findsOneWidget);
     expect(find.text('Login'), findsOneWidget);
@@ -20,7 +35,9 @@ void main() {
   testWidgets('Login button opens the login screen', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(const TutorTimeApp());
+    await tester.pumpWidget(
+      TutorTimeApp(authProvider: createTestAuthProvider()),
+    );
 
     await tester.tap(find.text('Login'));
     await tester.pumpAndSettle();
@@ -32,7 +49,9 @@ void main() {
   testWidgets('Create Account button opens registration screen', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(const TutorTimeApp());
+    await tester.pumpWidget(
+      TutorTimeApp(authProvider: createTestAuthProvider()),
+    );
 
     await tester.ensureVisible(find.text('Create Account'));
     await tester.pumpAndSettle();

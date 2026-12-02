@@ -1,4 +1,8 @@
+
 import 'package:flutter/material.dart';
+
+import '../../../../core/providers/auth_scope.dart';
+import '../screens/role_selection_screen.dart';
 
 class DashboardDestination {
   const DashboardDestination({
@@ -37,8 +41,37 @@ class _DashboardShellState extends State<DashboardShell> {
     });
   }
 
+  Future<void> _handleLogout() async {
+    final auth = AuthScope.maybeOf(context);
+
+    if (auth == null) return;
+
+    final success = await auth.signOut();
+
+    if (!mounted) return;
+
+    if (success) {
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute<void>(
+          builder: (_) => const RoleSelectionScreen(),
+        ),
+        (route) => false,
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            auth.errorMessage ?? 'Logout failed. Please try again.',
+          ),
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final auth = AuthScope.maybeOf(context);
+
     return PopScope(
       canPop: _selectedIndex == 0,
       onPopInvokedWithResult: (didPop, result) {
@@ -49,7 +82,17 @@ class _DashboardShellState extends State<DashboardShell> {
         }
       },
       child: Scaffold(
-        appBar: AppBar(title: Text(widget.title)),
+        appBar: AppBar(
+          title: Text(widget.title),
+          actions: [
+            if (auth != null)
+              IconButton(
+                tooltip: 'Logout',
+                onPressed: auth.isLoading ? null : _handleLogout,
+                icon: const Icon(Icons.logout_rounded),
+              ),
+          ],
+        ),
         body: IndexedStack(
           index: _selectedIndex,
           children: widget.destinations
