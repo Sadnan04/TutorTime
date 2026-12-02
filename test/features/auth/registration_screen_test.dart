@@ -6,6 +6,10 @@ import 'package:tutortime/core/data/repositories/in_memory_student_repository.da
 import 'package:tutortime/core/data/repositories/in_memory_tutor_repository.dart';
 import 'package:tutortime/core/providers/auth_provider.dart';
 import 'package:tutortime/core/providers/auth_scope.dart';
+import 'package:tutortime/core/data/seed_data.dart';
+import 'package:tutortime/core/providers/tutor_discovery_scope.dart';
+import 'package:tutortime/features/tutor_discovery/data/tutor_discovery_service.dart';
+import 'package:tutortime/features/tutor_discovery/tutor_discovery_provider.dart';
 import 'package:tutortime/features/auth/presentation/screens/login_screen.dart';
 import 'package:tutortime/features/auth/presentation/screens/registration_screen.dart';
 
@@ -17,10 +21,26 @@ AuthProvider createTestAuthProvider() {
   );
 }
 
+TutorDiscoveryProvider createTestTutorDiscoveryProvider() {
+  final tutorRepository = InMemoryTutorRepository();
+  for (final profile in SeedData.tutorProfiles) {
+    tutorRepository.saveTutorProfile(profile);
+  }
+  return TutorDiscoveryProvider(
+    TutorDiscoveryService(
+      tutorRepository: tutorRepository,
+      users: SeedData.users,
+    ),
+  );
+}
+
 Widget buildTestApp(AuthProvider authProvider) {
   return AuthScope(
     notifier: authProvider,
-    child: const MaterialApp(home: RegistrationScreen()),
+    child: TutorDiscoveryScope(
+      notifier: createTestTutorDiscoveryProvider(),
+      child: const MaterialApp(home: RegistrationScreen()),
+    ),
   );
 }
 

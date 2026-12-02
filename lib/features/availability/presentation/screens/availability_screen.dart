@@ -1,9 +1,16 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/domain/availability_interval.dart' as core;
+import '../../../../core/domain/time_off.dart';
+import '../../../../core/domain/user_role.dart';
+import '../../../../core/domain/weekly_availability.dart';
+import '../../../../core/providers/auth_scope.dart';
+import '../../../../core/providers/availability_scope.dart';
+import '../../../../core/providers/availability_provider.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_section_header.dart';
-import '../../domain/availability_interval.dart';
+import '../../domain/availability_interval.dart' as editor;
 import '../widgets/time_off_section.dart';
 import '../widgets/weekly_availability_section.dart';
 
@@ -15,76 +22,264 @@ class AvailabilityScreen extends StatefulWidget {
 }
 
 class _AvailabilityScreenState extends State<AvailabilityScreen> {
-  int _editorRevision = 0;
-  late Map<String, List<AvailabilityInterval>> _savedAvailability;
-  late Map<String, List<AvailabilityInterval>> _workingAvailability;
+  static const List<String> _weekdays = [
+    'Monday',
+    'Tuesday',
+    'Wednesday',
+    'Thursday',
+    'Friday',
+    'Saturday',
+    'Sunday',
+  ];
 
-  late List<TimeOffEntry> _savedTimeOff;
-  late List<TimeOffEntry> _workingTimeOff;
+  int _editorRevision = 0;
+  String? _requestedTutorId;
+  String _timeZoneId = 'Asia/Dhaka';
+  bool _isLoading = true;
+  bool _isSaving = false;
+  String? _loadError;
+
+  AvailabilityProvider? _availabilityProvider;
+
+  Map<String, List<editor.AvailabilityInterval>> _savedAvailability = {};
+  Map<String, List<editor.AvailabilityInterval>> _workingAvailability = {};
+  List<TimeOffEntry> _savedTimeOff = [];
+  List<TimeOffEntry> _workingTimeOff = [];
 
   @override
-  void initState() {
-    super.initState();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
 
-    _savedAvailability = {
-      'Monday': [
-        const AvailabilityInterval(startMinutes: 9 * 60, endMinutes: 12 * 60),
-        const AvailabilityInterval(startMinutes: 14 * 60, endMinutes: 17 * 60),
-      ],
-      'Tuesday': [
-        const AvailabilityInterval(startMinutes: 10 * 60, endMinutes: 13 * 60),
-      ],
-      'Wednesday': [],
-      'Thursday': [
-        const AvailabilityInterval(startMinutes: 9 * 60, endMinutes: 12 * 60),
-      ],
-      'Friday': [
-        const AvailabilityInterval(startMinutes: 14 * 60, endMinutes: 18 * 60),
-      ],
-      'Saturday': [],
-      'Sunday': [],
-    };
+    final authProvider = AuthScope.maybeOf(context);
+    final user = authProvider?.currentUser;
+    final tutorId = user?.role == UserRole.tutor ? user!.id : null;
 
-    _workingAvailability = _copyAvailability(_savedAvailability);
+    _availabilityProvider = AvailabilityScope.maybeOf(context);
 
-    _savedTimeOff = [
-      TimeOffEntry(
-        startDate: DateUtils.dateOnly(
-          DateTime.now().add(const Duration(days: 14)),
-        ),
-        endDate: DateUtils.dateOnly(
-          DateTime.now().add(const Duration(days: 15)),
-        ),
-        reason: 'Personal leave',
-      ),
-    ];
+    if (tutorId != _requestedTutorId) {
+      _requestedTutorId = tutorId;
+      _loadError = null;
 
-    _workingTimeOff = List<TimeOffEntry>.of(_savedTimeOff);
+      if (tutorId == null) {
+        _isLoading = false;
+        _savedAvailability = _emptyAvailability();
+        _workingAvailability = _copyAvailability(_savedAvailability);
+        _savedTimeOff = [];
+        _workingTimeOff = [];
+      } else {
+        _isLoading = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _requestedTutorId == tutorId) {
+            _loadAvailability(tutorId);
+          }
+        });
+      }
+    }
   }
 
-  Map<String, List<AvailabilityInterval>> _copyAvailability(
-    Map<String, List<AvailabilityInterval>> source,
+  Map<String, List<editor.AvailabilityInterval>> _emptyAvailability() {
+    return {for (final day in _weekdays) day: <editor.AvailabilityInterval>[]};
+  }
+
+  Map<String, List<editor.AvailabilityInterval>> _copyAvailability(
+    Map<String, List<editor.AvailabilityInterval>> source,
   ) {
     return {
       for (final entry in source.entries)
-        entry.key: List<AvailabilityInterval>.of(entry.value),
+        entry.key: List<editor.AvailabilityInterval>.of(entry.value),
     };
   }
 
-  void _saveChanges() {
+  Future<void> _loadAvailability(String tutorId) async {
+    final provider = _availabilityProvider;
+
+    if (provider == null) {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _loadError = 'Availability service is unavailable.';
+        });
+      }
+      return;
+    }
+
+    await provider.loadAvailability(tutorId);
+
+    if (!mounted || _requestedTutorId != tutorId) return;
+
     setState(() {
-      _savedAvailability = _copyAvailability(_workingAvailability);
-      _savedTimeOff = List<TimeOffEntry>.of(_workingTimeOff);
-      _workingAvailability = _copyAvailability(_savedAvailability);
-      _workingTimeOff = List<TimeOffEntry>.of(_savedTimeOff);
+      _isLoading = false;
+      _loadError = provider.errorMessage;
+
+      if (_loadError == null) {
+        _syncEditorsFromProvider(provider);
+      }
+    });
+  }
+
+  void _syncEditorsFromProvider(AvailabilityProvider provider) {
+    final availability = _emptyAvailability();
+
+    for (final record in provider.weeklyAvailability) {
+      if (record.dayOfWeek < 1 || record.dayOfWeek > 7) continue;
+
+      availability[_weekdays[record.dayOfWeek - 1]] = record.intervals
+          .map(
+            (interval) => editor.AvailabilityInterval(
+              startMinutes: interval.startMinute,
+              endMinutes: interval.endMinute,
+            ),
+          )
+          .toList();
+    }
+
+    if (provider.weeklyAvailability.isNotEmpty) {
+      _timeZoneId = provider.weeklyAvailability.first.timeZoneId;
+    }
+
+    final timeOff = provider.timeOffs.map((record) {
+      final exclusiveEnd = DateTime(
+        record.endAt.year,
+        record.endAt.month,
+        record.endAt.day,
+      );
+
+      return TimeOffEntry(
+        id: record.id,
+        startDate: DateTime(
+          record.startAt.year,
+          record.startAt.month,
+          record.startAt.day,
+        ),
+        endDate: exclusiveEnd.subtract(const Duration(days: 1)),
+        reason: record.reason ?? '',
+      );
+    }).toList();
+
+    timeOff.sort((a, b) => a.startDate.compareTo(b.startDate));
+
+    _savedAvailability = _copyAvailability(availability);
+    _workingAvailability = _copyAvailability(availability);
+    _savedTimeOff = List<TimeOffEntry>.of(timeOff);
+    _workingTimeOff = List<TimeOffEntry>.of(timeOff);
+    _editorRevision++;
+  }
+
+  DateTime _utcDate(DateTime date) {
+    return DateTime.utc(date.year, date.month, date.day);
+  }
+
+  Future<void> _saveChanges() async {
+    final tutorId = _requestedTutorId;
+    final provider = _availabilityProvider;
+
+    if (tutorId == null || provider == null || _isSaving) return;
+
+    setState(() {
+      _isSaving = true;
+      _loadError = null;
     });
 
-    _showMessage(
-      'Availability updated for this session only. Changes are not stored permanently.',
-    );
+    try {
+      for (var day = 0; day < _weekdays.length; day++) {
+        final intervals = _workingAvailability[_weekdays[day]] ?? [];
+
+        final record = WeeklyAvailability(
+          tutorId: tutorId,
+          dayOfWeek: day + 1,
+          intervals: intervals
+              .map(
+                (interval) => core.AvailabilityInterval(
+                  startMinute: interval.startMinutes,
+                  endMinute: interval.endMinutes,
+                ),
+              )
+              .toList(),
+          timeZoneId: _timeZoneId,
+        );
+
+        final saved = await provider.saveWeeklyAvailability(record);
+
+        if (!saved) {
+          throw StateError(
+            provider.errorMessage ?? 'Could not save weekly availability.',
+          );
+        }
+      }
+
+      final originalIds = _savedTimeOff
+          .map((entry) => entry.id)
+          .whereType<String>()
+          .toSet();
+
+      final workingIds = _workingTimeOff
+          .map((entry) => entry.id)
+          .whereType<String>()
+          .toSet();
+
+      for (final removedId in originalIds.difference(workingIds)) {
+        final deleted = await provider.deleteTimeOff(
+          timeOffId: removedId,
+          tutorId: tutorId,
+        );
+
+        if (!deleted) {
+          throw StateError(
+            provider.errorMessage ?? 'Could not remove planned time off.',
+          );
+        }
+      }
+
+      for (final entry in _workingTimeOff) {
+        final startAt = _utcDate(entry.startDate);
+        final endAt = _utcDate(entry.endDate.add(const Duration(days: 1)));
+
+        final record = TimeOff(
+          id: entry.id ?? DateTime.now().microsecondsSinceEpoch.toString(),
+          tutorId: tutorId,
+          startAt: startAt,
+          endAt: endAt,
+          reason: entry.reason.trim().isEmpty ? null : entry.reason.trim(),
+        );
+
+        final saved = await provider.saveTimeOff(record);
+
+        if (!saved) {
+          throw StateError(
+            provider.errorMessage ?? 'Could not save planned time off.',
+          );
+        }
+      }
+
+      await provider.loadAvailability(tutorId);
+
+      if (!mounted) return;
+
+      if (provider.errorMessage != null) {
+        throw StateError(provider.errorMessage!);
+      }
+
+      setState(() {
+        _syncEditorsFromProvider(provider);
+        _isSaving = false;
+      });
+
+      _showMessage('Availability saved locally.');
+    } catch (error) {
+      if (!mounted) return;
+
+      setState(() {
+        _isSaving = false;
+        _loadError = error.toString().replaceFirst('Bad state: ', '');
+      });
+
+      _showMessage(_loadError!);
+    }
   }
 
   void _cancelChanges() {
+    if (_isSaving) return;
+
     setState(() {
       _editorRevision++;
       _workingAvailability = _copyAvailability(_savedAvailability);
@@ -100,9 +295,47 @@ class _AvailabilityScreenState extends State<AvailabilityScreen> {
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
+  Widget _messageView(String message) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.lg),
+        child: Text(message, textAlign: TextAlign.center),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+
+    if (_requestedTutorId == null) {
+      return _messageView(
+        'Please sign in with a tutor account to manage availability.',
+      );
+    }
+
+    if (_isLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    if (_loadError != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.lg),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(_loadError!, textAlign: TextAlign.center),
+              const SizedBox(height: AppSpacing.md),
+              AppButton(
+                label: 'Retry',
+                onPressed: () => _loadAvailability(_requestedTutorId!),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
 
     return SingleChildScrollView(
       primary: true,
@@ -151,18 +384,19 @@ class _AvailabilityScreenState extends State<AvailabilityScreen> {
                 label: 'Save availability',
                 icon: Icons.check_rounded,
                 isExpanded: true,
-                onPressed: _saveChanges,
+                isLoading: _isSaving,
+                onPressed: _isSaving ? null : _saveChanges,
               ),
               const SizedBox(height: AppSpacing.xs),
               AppButton(
                 label: 'Cancel changes',
                 variant: AppButtonVariant.secondary,
                 isExpanded: true,
-                onPressed: _cancelChanges,
+                onPressed: _isSaving ? null : _cancelChanges,
               ),
               const SizedBox(height: AppSpacing.md),
               Text(
-                'Prototype only: changes remain in this screen session and are not saved to a database.',
+                'Changes are saved locally for this prototype.',
                 textAlign: TextAlign.center,
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,

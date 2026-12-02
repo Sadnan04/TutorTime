@@ -1,10 +1,35 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tutortime/core/data/repositories/in_memory_tutor_repository.dart';
+import 'package:tutortime/core/data/seed_data.dart';
+import 'package:tutortime/core/providers/tutor_discovery_scope.dart';
 import 'package:tutortime/features/navigation/presentation/screens/student_dashboard_screen.dart';
+import 'package:tutortime/features/tutor_discovery/data/tutor_discovery_service.dart';
+import 'package:tutortime/features/tutor_discovery/tutor_discovery_provider.dart';
+
+Future<Widget> createTestWidget() async {
+  final tutorRepository = InMemoryTutorRepository();
+
+  for (final profile in SeedData.tutorProfiles) {
+    await tutorRepository.saveTutorProfile(profile);
+  }
+
+  final tutorDiscoveryProvider = TutorDiscoveryProvider(
+    TutorDiscoveryService(
+      tutorRepository: tutorRepository,
+      users: SeedData.users,
+    ),
+  );
+
+  return TutorDiscoveryScope(
+    notifier: tutorDiscoveryProvider,
+    child: const MaterialApp(home: StudentDashboardScreen()),
+  );
+}
 
 void main() {
   testWidgets('Student dashboard starts on Home', (WidgetTester tester) async {
-    await tester.pumpWidget(const MaterialApp(home: StudentDashboardScreen()));
+    await tester.pumpWidget(await createTestWidget());
 
     final navigationBar = tester.widget<NavigationBar>(
       find.byType(NavigationBar),
@@ -18,7 +43,7 @@ void main() {
   testWidgets('Selecting Find Tutors changes the selected tab', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(const MaterialApp(home: StudentDashboardScreen()));
+    await tester.pumpWidget(await createTestWidget());
 
     await tester.tap(find.byType(NavigationDestination).at(1));
     await tester.pumpAndSettle();
@@ -35,7 +60,7 @@ void main() {
   testWidgets('Android Back from another tab returns to Home', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(const MaterialApp(home: StudentDashboardScreen()));
+    await tester.pumpWidget(await createTestWidget());
 
     await tester.tap(find.byType(NavigationDestination).at(2));
     await tester.pumpAndSettle();

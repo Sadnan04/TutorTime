@@ -1,7 +1,8 @@
-import '../../domain/availability_interval.dart';
+﻿import '../../domain/availability_interval.dart';
 import '../../domain/repositories/availability_repository.dart';
 import '../../domain/time_off.dart';
 import '../../domain/weekly_availability.dart';
+import '../../domain/validators/weekly_availability_validator.dart';
 
 class InMemoryAvailabilityRepository implements AvailabilityRepository {
   InMemoryAvailabilityRepository({
@@ -9,6 +10,7 @@ class InMemoryAvailabilityRepository implements AvailabilityRepository {
     Iterable<TimeOff> initialTimeOffs = const [],
   }) {
     for (final availability in initialWeeklyAvailability) {
+      WeeklyAvailabilityValidator.validate(availability);
       final key = '${availability.tutorId}_${availability.dayOfWeek}';
       _weeklyAvailability[key] = _copyAvailability(availability);
     }
@@ -33,6 +35,8 @@ class InMemoryAvailabilityRepository implements AvailabilityRepository {
 
   @override
   Future<void> saveWeeklyAvailability(WeeklyAvailability availability) async {
+    WeeklyAvailabilityValidator.validate(availability);
+
     final key = '${availability.tutorId}_${availability.dayOfWeek}';
     _weeklyAvailability[key] = _copyAvailability(availability);
   }

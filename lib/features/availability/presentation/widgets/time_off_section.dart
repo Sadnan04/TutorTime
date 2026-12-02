@@ -5,11 +5,13 @@ import '../../../../core/widgets/app_card.dart';
 
 class TimeOffEntry {
   const TimeOffEntry({
+    this.id,
     required this.startDate,
     required this.endDate,
     this.reason = '',
   });
 
+  final String? id;
   final DateTime startDate;
   final DateTime endDate;
   final String reason;
@@ -110,6 +112,7 @@ class _TimeOffSectionState extends State<TimeOffSection> {
     if (!mounted || reason == null) return;
 
     final entry = TimeOffEntry(
+      id: existing?.id ?? DateTime.now().microsecondsSinceEpoch.toString(),
       startDate: DateUtils.dateOnly(start),
       endDate: DateUtils.dateOnly(end),
       reason: reason,
@@ -183,7 +186,7 @@ class _TimeOffSectionState extends State<TimeOffSection> {
                                   _formatDate(_entries[i].endDate)
                               ? _formatDate(_entries[i].startDate)
                               : '${_formatDate(_entries[i].startDate)}'
-                                    ' – '
+                                    ' \u2013 '
                                     '${_formatDate(_entries[i].endDate)}',
                           style: theme.textTheme.titleSmall,
                         ),
