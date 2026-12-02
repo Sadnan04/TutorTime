@@ -1,4 +1,4 @@
-# TutorTime Architecture
+﻿# TutorTime Architecture
 
 ## Architectural style
 
@@ -148,3 +148,17 @@ Booking start and end values represent concrete UTC instants. Weekly
 availability remains a recurring local schedule interpreted using the
 tutor's IANA timezone. This distinction prevents existing appointments
 from shifting when timezone settings or profile details change.
+
+## Local repository error handling
+
+Local repository methods expose asynchronous operations through `Future`.
+A missing single record is represented by `null`, while collection queries
+return an empty list when no records match.
+
+Invalid input is rejected with `ArgumentError`. Invalid authentication
+credentials and conflicting account state use `StateError`. Serialization
+mappers reject unsupported or malformed values with `FormatException`.
+
+Repository errors propagate to the calling provider, which is responsible
+for presenting appropriate UI feedback. No Firebase-specific error types
+are exposed by domain repository contracts.
