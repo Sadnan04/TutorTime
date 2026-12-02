@@ -60,7 +60,7 @@ class BookingSlotsPanel extends StatelessWidget {
       runSpacing: AppSpacing.sm,
       children: slots.map((slot) {
         final time = MaterialLocalizations.of(context)
-            .formatTimeOfDay(TimeOfDay.fromDateTime(slot.startsAt));
+            .formatTimeOfDay(TimeOfDay.fromDateTime(slot.startsAt.toLocal()));
 
         return ChoiceChip(
           label: Text(time),

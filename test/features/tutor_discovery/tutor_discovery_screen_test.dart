@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:tutortime/core/data/repositories/in_memory_availability_repository.dart';
 import 'package:tutortime/core/data/repositories/in_memory_tutor_repository.dart';
 import 'package:tutortime/core/data/seed_data.dart';
+import 'package:tutortime/core/providers/slot_scope.dart';
 import 'package:tutortime/core/providers/tutor_discovery_scope.dart';
+import 'package:tutortime/features/booking/data/slot_generation_service.dart';
+import 'package:tutortime/features/booking/slot_provider.dart';
 import 'package:tutortime/features/tutor_discovery/data/tutor_discovery_service.dart';
 import 'package:tutortime/features/tutor_discovery/tutor_discovery_provider.dart';
 import 'package:tutortime/features/tutor_discovery/presentation/screens/tutor_discovery_screen.dart';
@@ -22,10 +26,22 @@ Future<Widget> createTestWidget() async {
     ),
   );
 
-  return TutorDiscoveryScope(
-    notifier: provider,
-    child: const MaterialApp(
-      home: Scaffold(body: TutorDiscoveryScreen()),
+  final slotProvider = SlotProvider(
+    availabilityRepository: InMemoryAvailabilityRepository(
+      initialWeeklyAvailability: SeedData.weeklyAvailability,
+      initialTimeOffs: SeedData.timeOffs,
+    ),
+    tutorRepository: repository,
+    slotGenerationService: SlotGenerationService(),
+  );
+
+  return SlotScope(
+    notifier: slotProvider,
+    child: TutorDiscoveryScope(
+      notifier: provider,
+      child: const MaterialApp(
+        home: Scaffold(body: TutorDiscoveryScreen()),
+      ),
     ),
   );
 }
@@ -125,7 +141,7 @@ void main() {
 
     expect(find.text('Select a session'), findsOneWidget);
     expect(find.text('Choose a date'), findsOneWidget);
-    expect(find.text('Available sample times'), findsOneWidget);
+    expect(find.text('Available times'), findsOneWidget);
     expect(find.text('Nusrat Jahan'), findsOneWidget);
   });
 

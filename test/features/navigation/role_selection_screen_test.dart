@@ -1,13 +1,16 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:tutortime/core/data/repositories/in_memory_auth_repository.dart';
+import 'package:tutortime/core/data/repositories/in_memory_booking_repository.dart';
 import 'package:tutortime/core/data/repositories/in_memory_availability_repository.dart';
 import 'package:tutortime/core/data/repositories/in_memory_student_repository.dart';
 import 'package:tutortime/core/data/repositories/in_memory_tutor_repository.dart';
 import 'package:tutortime/core/data/seed_data.dart';
 import 'package:tutortime/core/providers/auth_provider.dart';
+import 'package:tutortime/core/providers/booking_provider.dart';
 import 'package:tutortime/core/providers/availability_provider.dart';
 import 'package:tutortime/features/booking/data/slot_generation_service.dart';
+import 'package:tutortime/features/booking/domain/booking_service.dart';
 import 'package:tutortime/features/booking/slot_provider.dart';
 import 'package:tutortime/features/auth/presentation/screens/login_screen.dart';
 import 'package:tutortime/features/auth/presentation/screens/registration_screen.dart';
@@ -30,6 +33,23 @@ TutorTimeApp createTestApp() {
     studentRepository.saveStudentProfile(profile);
   }
 
+  final bookingRepository = InMemoryBookingRepository(
+    initialBookings: SeedData.bookings,
+    initialEvents: SeedData.bookingEvents,
+  );
+  final bookingProvider = BookingProvider(
+    bookingService: BookingService(
+      bookingRepository: bookingRepository,
+      availabilityRepository: availabilityRepository,
+      tutorRepository: tutorRepository,
+      tutorNames: {
+        for (final user in SeedData.users)
+          if (user.role.name == 'tutor') user.id: user.name,
+      },
+    ),
+    bookingRepository: bookingRepository,
+  );
+
   return TutorTimeApp(
     authProvider: AuthProvider(
       authRepository: InMemoryAuthRepository(),
@@ -43,6 +63,7 @@ TutorTimeApp createTestApp() {
       ),
     ),
     availabilityProvider: AvailabilityProvider(availabilityRepository),
+    bookingProvider: bookingProvider,
     slotProvider: SlotProvider(
       availabilityRepository: availabilityRepository,
       tutorRepository: tutorRepository,

@@ -22,9 +22,9 @@ class BookingSummaryCard extends StatelessWidget {
     final theme = Theme.of(context);
 
     final date = MaterialLocalizations.of(context)
-        .formatMediumDate(slot.startsAt);
+        .formatMediumDate(slot.startsAt.toLocal());
     final time = MaterialLocalizations.of(context)
-        .formatTimeOfDay(TimeOfDay.fromDateTime(slot.startsAt));
+        .formatTimeOfDay(TimeOfDay.fromDateTime(slot.startsAt.toLocal()));
 
     return AppCard(
       child: Column(

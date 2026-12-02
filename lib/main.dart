@@ -1,7 +1,8 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 
 import 'core/data/repositories/in_memory_auth_repository.dart';
 import 'core/data/repositories/in_memory_availability_repository.dart';
+import 'core/data/repositories/in_memory_booking_repository.dart';
 import 'core/data/repositories/in_memory_student_repository.dart';
 import 'core/data/repositories/in_memory_tutor_repository.dart';
 import 'core/data/seed_data.dart';
@@ -9,10 +10,13 @@ import 'core/providers/auth_provider.dart';
 import 'core/providers/auth_scope.dart';
 import 'core/providers/availability_provider.dart';
 import 'core/providers/availability_scope.dart';
+import 'core/providers/booking_provider.dart';
+import 'core/providers/booking_scope.dart';
 import 'core/providers/slot_scope.dart';
 import 'core/providers/tutor_discovery_scope.dart';
 import 'core/theme/app_theme.dart';
 import 'features/booking/data/slot_generation_service.dart';
+import 'features/booking/domain/booking_service.dart';
 import 'features/booking/slot_provider.dart';
 import 'features/navigation/presentation/screens/role_selection_screen.dart';
 import 'features/tutor_discovery/data/tutor_discovery_service.dart';
@@ -26,6 +30,10 @@ Future<void> main() async {
   final availabilityRepository = InMemoryAvailabilityRepository(
     initialWeeklyAvailability: SeedData.weeklyAvailability,
     initialTimeOffs: SeedData.timeOffs,
+  );
+  final bookingRepository = InMemoryBookingRepository(
+    initialBookings: SeedData.bookings,
+    initialEvents: SeedData.bookingEvents,
   );
 
   for (final profile in SeedData.tutorProfiles) {
@@ -50,11 +58,28 @@ Future<void> main() async {
   );
 
   final availabilityProvider = AvailabilityProvider(availabilityRepository);
+  final slotGenerationService = SlotGenerationService();
 
   final slotProvider = SlotProvider(
     availabilityRepository: availabilityRepository,
     tutorRepository: tutorRepository,
-    slotGenerationService: SlotGenerationService(),
+    slotGenerationService: slotGenerationService,
+  );
+
+  final bookingService = BookingService(
+    bookingRepository: bookingRepository,
+    availabilityRepository: availabilityRepository,
+    tutorRepository: tutorRepository,
+    tutorNames: {
+      for (final user in SeedData.users)
+        if (user.role.name == 'tutor') user.id: user.name,
+    },
+    slotGenerationService: slotGenerationService,
+  );
+
+  final bookingProvider = BookingProvider(
+    bookingService: bookingService,
+    bookingRepository: bookingRepository,
   );
 
   runApp(
@@ -63,6 +88,7 @@ Future<void> main() async {
       tutorDiscoveryProvider: tutorDiscoveryProvider,
       availabilityProvider: availabilityProvider,
       slotProvider: slotProvider,
+      bookingProvider: bookingProvider,
     ),
   );
 }
@@ -74,12 +100,14 @@ class TutorTimeApp extends StatelessWidget {
     required this.tutorDiscoveryProvider,
     required this.availabilityProvider,
     required this.slotProvider,
+    required this.bookingProvider,
   });
 
   final AuthProvider authProvider;
   final TutorDiscoveryProvider tutorDiscoveryProvider;
   final AvailabilityProvider availabilityProvider;
   final SlotProvider slotProvider;
+  final BookingProvider bookingProvider;
 
   @override
   Widget build(BuildContext context) {
@@ -91,13 +119,16 @@ class TutorTimeApp extends StatelessWidget {
           notifier: availabilityProvider,
           child: SlotScope(
             notifier: slotProvider,
-            child: MaterialApp(
-              title: 'TutorTime',
-              debugShowCheckedModeBanner: false,
-              theme: AppTheme.light,
-              darkTheme: AppTheme.dark,
-              themeMode: ThemeMode.system,
-              home: const RoleSelectionScreen(),
+            child: BookingScope(
+              notifier: bookingProvider,
+              child: MaterialApp(
+                title: 'TutorTime',
+                debugShowCheckedModeBanner: false,
+                theme: AppTheme.light,
+                darkTheme: AppTheme.dark,
+                themeMode: ThemeMode.system,
+                home: const RoleSelectionScreen(),
+              ),
             ),
           ),
         ),

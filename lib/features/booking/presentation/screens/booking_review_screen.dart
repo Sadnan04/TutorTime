@@ -1,5 +1,9 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 
+import '../../../../core/domain/booking.dart';
+import '../../../../core/domain/user_role.dart';
+import '../../../../core/providers/auth_scope.dart';
+import '../../../../core/providers/booking_scope.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_card.dart';
@@ -25,12 +29,58 @@ class BookingReviewScreen extends StatefulWidget {
 }
 
 class _BookingReviewScreenState extends State<BookingReviewScreen> {
-  bool _showConfirmation = false;
+  bool _isSaving = false;
+  String? _errorMessage;
+  Booking? _createdBooking;
+
+  Future<void> _confirmBooking() async {
+    final user = AuthScope.of(context).currentUser;
+
+    if (user == null || user.role != UserRole.student) {
+      setState(() {
+        _errorMessage = 'Please sign in with a student account to book.';
+      });
+      return;
+    }
+
+    setState(() {
+      _isSaving = true;
+      _errorMessage = null;
+    });
+
+    try {
+      final booking = await BookingScope.of(context).createBooking(
+        studentId: user.id,
+        tutorId: widget.tutor.id,
+        startAt: widget.slot.startsAt,
+      );
+
+      if (!mounted) return;
+
+      if (booking == null) {
+        setState(() {
+          _errorMessage = BookingScope.of(context).errorMessage ??
+              'The booking could not be saved.';
+        });
+        return;
+      }
+
+      setState(() => _createdBooking = booking);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = error.toString().replaceFirst('Bad state: ', '');
+      });
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final booking = _createdBooking;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Review session')),
@@ -40,35 +90,34 @@ class _BookingReviewScreenState extends State<BookingReviewScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (_showConfirmation) ...[
+              if (booking != null) ...[
                 AppCard(
                   child: Column(
                     children: [
-                      Icon(
-                        Icons.check_circle_outline,
-                        size: 56,
-                        color: colors.primary,
-                      ),
+                      Icon(Icons.check_circle_outline,
+                          size: 56, color: colors.primary),
                       const SizedBox(height: AppSpacing.md),
                       Text(
-                        'Prototype confirmation complete',
+                        'Booking confirmed',
                         style: theme.textTheme.titleLarge,
-                        textAlign: TextAlign.center,
                       ),
                       const SizedBox(height: AppSpacing.sm),
                       const Text(
-                        'This was only a demonstration. No booking was '
-                        'created, reserved, or saved.',
+                        'Your booking has been saved locally.',
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: AppSpacing.sm),
+                      SelectableText(
+                        'Booking ID: ${booking.id}',
                         textAlign: TextAlign.center,
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(height: AppSpacing.lg),
               ] else ...[
                 const AppSectionHeader(
                   title: 'Check your session details',
-                  subtitle: 'Review everything before continuing.',
+                  subtitle: 'Review everything before confirming.',
                 ),
                 const SizedBox(height: AppSpacing.lg),
               ],
@@ -77,30 +126,51 @@ class _BookingReviewScreenState extends State<BookingReviewScreen> {
                 slot: widget.slot,
                 note: widget.note,
               ),
-              const SizedBox(height: AppSpacing.lg),
-              if (!_showConfirmation) ...[
-                AppButton(
-                  label: 'Confirm prototype selection',
-                  isExpanded: true,
-                  onPressed: () {
-                    setState(() => _showConfirmation = true);
-                  },
+              if (_errorMessage != null) ...[
+                const SizedBox(height: AppSpacing.md),
+                AppCard(
+                  child: Row(
+                    children: [
+                      Icon(Icons.error_outline, color: colors.error),
+                      const SizedBox(width: AppSpacing.sm),
+                      Expanded(
+                        child: Text(
+                          _errorMessage!,
+                          style: TextStyle(color: colors.error),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-                const SizedBox(height: AppSpacing.sm),
               ],
-              AppButton(
-                label: _showConfirmation
-                    ? 'Back to session selection'
-                    : 'Change date or time',
-                variant: AppButtonVariant.secondary,
-                isExpanded: true,
-                onPressed: () {
-                  Navigator.of(context).pop();
-                },
-              ),
+              const SizedBox(height: AppSpacing.lg),
+              if (booking == null)
+                AppButton(
+                  label: _isSaving ? 'Saving booking...' : 'Confirm booking',
+                  isExpanded: true,
+                  onPressed: _isSaving ? null : _confirmBooking,
+                )
+              else
+                AppButton(
+                  label: 'Done',
+                  isExpanded: true,
+                  onPressed: () => Navigator.of(context)
+                      .popUntil((route) => route.isFirst),
+                ),
+              const SizedBox(height: AppSpacing.sm),
+              if (booking == null)
+                AppButton(
+                  label: 'Change date or time',
+                  variant: AppButtonVariant.secondary,
+                  isExpanded: true,
+                  onPressed: _isSaving
+                      ? null
+                      : () => Navigator.of(context).pop(),
+                ),
               const SizedBox(height: AppSpacing.md),
               Text(
-                'Prototype only. This screen does not create or persist a booking.',
+                'Local prototype only. This booking is not synchronized '
+                'between devices and no payment is processed.',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: colors.onSurfaceVariant,
                 ),

@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+﻿import 'package:flutter/foundation.dart';
 
 import 'booking_status.dart';
 
@@ -25,11 +25,24 @@ class Booking {
   final DateTime startAt;
   final DateTime endAt;
   final int sessionMinutes;
-
-  // Values saved when the booking is created.
   final String tutorNameSnapshot;
   final double hourlyRateSnapshot;
   final String currencySnapshot;
-
   final BookingStatus status;
+
+  Booking copyWith({BookingStatus? status}) {
+    return Booking(
+      id: id,
+      studentId: studentId,
+      tutorId: tutorId,
+      subject: subject,
+      startAt: startAt,
+      endAt: endAt,
+      sessionMinutes: sessionMinutes,
+      tutorNameSnapshot: tutorNameSnapshot,
+      hourlyRateSnapshot: hourlyRateSnapshot,
+      currencySnapshot: currencySnapshot,
+      status: status ?? this.status,
+    );
+  }
 }

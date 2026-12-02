@@ -1,4 +1,4 @@
-import '../../domain/booking.dart';
+﻿import '../../domain/booking.dart';
 import '../../domain/booking_event.dart';
 import '../../domain/repositories/booking_repository.dart';
 
@@ -26,28 +26,49 @@ class InMemoryBookingRepository implements BookingRepository {
 
   @override
   Future<List<Booking>> getBookingsForStudent(String studentId) async {
-    final results = _bookings.values
-        .where((booking) => booking.studentId == studentId)
-        .toList();
-
-    return List.unmodifiable(results);
+    return List.unmodifiable(
+      _bookings.values.where((booking) => booking.studentId == studentId),
+    );
   }
 
   @override
   Future<List<Booking>> getBookingsForTutor(String tutorId) async {
-    final results = _bookings.values
-        .where((booking) => booking.tutorId == tutorId)
-        .toList();
-
-    return List.unmodifiable(results);
+    return List.unmodifiable(
+      _bookings.values.where((booking) => booking.tutorId == tutorId),
+    );
   }
 
   @override
   Future<List<BookingEvent>> getBookingEvents(String bookingId) async {
-    final results = _events.values
-        .where((event) => event.bookingId == bookingId)
-        .toList();
+    return List.unmodifiable(
+      _events.values.where((event) => event.bookingId == bookingId),
+    );
+  }
 
-    return List.unmodifiable(results);
+  @override
+  Future<void> saveChanges({
+    required List<Booking> bookings,
+    required List<BookingEvent> events,
+  }) async {
+    // Validate the complete batch before mutating either collection.
+    for (final booking in bookings) {
+      if (booking.id.trim().isEmpty) {
+        throw ArgumentError('Booking ID cannot be empty.');
+      }
+    }
+
+    for (final event in events) {
+      if (event.id.trim().isEmpty) {
+        throw ArgumentError('Booking event ID cannot be empty.');
+      }
+    }
+
+    for (final booking in bookings) {
+      _bookings[booking.id] = booking;
+    }
+
+    for (final event in events) {
+      _events[event.id] = event;
+    }
   }
 }

@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/providers/slot_scope.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/app_section_header.dart';
 import '../../../tutor_discovery/domain/tutor.dart';
-import '../../data/mock_booking_slots.dart';
 import '../../domain/booking_slot.dart';
 import '../widgets/booking_slots_panel.dart';
 import 'booking_review_screen.dart';
@@ -24,6 +24,7 @@ class _BookingScreenState extends State<BookingScreen> {
   late DateTime _selectedDate;
   BookingSlot? _selectedSlot;
   final TextEditingController _noteController = TextEditingController();
+  bool _requestedSlots = false;
 
   @override
   void initState() {
@@ -34,22 +35,53 @@ class _BookingScreenState extends State<BookingScreen> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_requestedSlots) {
+      _requestedSlots = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _loadSlots();
+        }
+      });
+    }
+  }
+
+  Future<void> _loadSlots() async {
+    await SlotScope.of(context).generateSlots(
+      tutorId: widget.tutor.id,
+      now: DateTime.now(),
+      days: 14,
+    );
+  }
+
+  @override
   void dispose() {
     _noteController.dispose();
     super.dispose();
   }
 
   List<BookingSlot> get _slots {
-    final now = DateTime.now();
-    return getMockBookingSlots(_selectedDate)
-        .where((slot) => slot.startsAt.isAfter(now))
-        .toList();
+    final now = DateTime.now().toUtc();
+    return SlotScope.maybeOf(context)?.slots
+            .where((slot) =>
+                DateUtils.isSameDay(slot.startsAt.toLocal(), _selectedDate) &&
+                !slot.startsAt.toUtc().isBefore(
+                  now.add(const Duration(hours: 1)),
+                ))
+            .map((slot) => BookingSlot(
+                  id: slot.id,
+                  startsAt: slot.startsAt,
+                ))
+            .toList() ??
+        const [];
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final slotProvider = SlotScope.of(context);
 
     return Scaffold(
       appBar: AppBar(title: const Text('Select a session')),
@@ -79,10 +111,8 @@ class _BookingScreenState extends State<BookingScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            widget.tutor.name,
-                            style: theme.textTheme.titleMedium,
-                          ),
+                          Text(widget.tutor.name,
+                              style: theme.textTheme.titleMedium),
                           Text(widget.tutor.subjects.join(' • ')),
                           Text(
                             '${widget.tutor.sessionMinutes}-minute session',
@@ -109,29 +139,17 @@ class _BookingScreenState extends State<BookingScreen> {
                       const SizedBox(width: AppSpacing.xs),
                   itemBuilder: (context, index) {
                     final date = _dates[index];
-                    final selected = DateUtils.isSameDay(date, _selectedDate);
-
                     return ChoiceChip(
                       label: SizedBox(
                         width: 54,
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text(
-                              const [
-                                'Mon',
-                                'Tue',
-                                'Wed',
-                                'Thu',
-                                'Fri',
-                                'Sat',
-                                'Sun',
-                              ][date.weekday - 1],
-                            ),
-                            Text(
-                              '${date.day}',
-                              style: theme.textTheme.titleMedium,
-                            ),
+                            Text(const [
+                              'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'
+                            ][date.weekday - 1]),
+                            Text('${date.day}',
+                                style: theme.textTheme.titleMedium),
                             Text(
                               MaterialLocalizations.of(context)
                                   .formatMonthYear(date)
@@ -142,7 +160,7 @@ class _BookingScreenState extends State<BookingScreen> {
                           ],
                         ),
                       ),
-                      selected: selected,
+                      selected: DateUtils.isSameDay(date, _selectedDate),
                       onSelected: (_) {
                         setState(() {
                           _selectedDate = date;
@@ -155,36 +173,57 @@ class _BookingScreenState extends State<BookingScreen> {
               ),
               const SizedBox(height: AppSpacing.lg),
               const AppSectionHeader(
-                title: 'Available sample times',
-                subtitle: 'Choose one time for your session.',
+                title: 'Available times',
+                subtitle: 'Choose an available time for your session.',
               ),
               const SizedBox(height: AppSpacing.md),
-              BookingSlotsPanel(
-                slots: _slots,
-                selectedSlotId: _selectedSlot?.id,
-                onSlotSelected: (slot) {
-                  setState(() => _selectedSlot = slot);
-                },
-              ),
+              if (slotProvider.isLoading)
+                const Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(AppSpacing.lg),
+                    child: CircularProgressIndicator(),
+                  ),
+                )
+              else if (slotProvider.errorMessage != null)
+                AppCard(
+                  child: Column(
+                    children: [
+                      Text(slotProvider.errorMessage!),
+                      TextButton(
+                        onPressed: _loadSlots,
+                        child: const Text('Try again'),
+                      ),
+                    ],
+                  ),
+                )
+              else
+                BookingSlotsPanel(
+                  slots: _slots,
+                  selectedSlotId: _selectedSlot?.id,
+                  onSlotSelected: (slot) {
+                    setState(() => _selectedSlot = slot);
+                  },
+                ),
               const SizedBox(height: AppSpacing.lg),
               AppCard(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      'Session information',
-                      style: theme.textTheme.titleMedium,
-                    ),
+                    Text('Session information',
+                        style: theme.textTheme.titleMedium),
                     const SizedBox(height: AppSpacing.sm),
                     _InfoRow(
                       label: 'Duration',
                       value: '${widget.tutor.sessionMinutes} minutes',
                     ),
                     const SizedBox(height: AppSpacing.xs),
-                    const _InfoRow(label: 'Price', value: 'Not specified'),
+                    const _InfoRow(
+                      label: 'Price',
+                      value: 'Saved from tutor profile',
+                    ),
                     const SizedBox(height: AppSpacing.xs),
                     Text(
-                      'No payment or pricing is handled in this prototype.',
+                      'Payment is not handled in this local prototype.',
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: colors.onSurfaceVariant,
                       ),
@@ -225,14 +264,6 @@ class _BookingScreenState extends State<BookingScreen> {
                           ),
                         );
                       },
-              ),
-              const SizedBox(height: AppSpacing.md),
-              Text(
-                'Sample availability only. No session is reserved or saved.',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colors.onSurfaceVariant,
-                ),
-                textAlign: TextAlign.center,
               ),
             ],
           ),
