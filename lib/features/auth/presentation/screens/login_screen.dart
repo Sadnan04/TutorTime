@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/providers/auth_scope.dart';
+import '../../../../core/domain/user_role.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_text_field.dart';
+import '../../../navigation/presentation/screens/student_dashboard_screen.dart';
+import '../../../navigation/presentation/screens/tutor_dashboard_screen.dart';
 import '../widgets/auth_header.dart';
 import '../widgets/password_field.dart';
 import 'registration_screen.dart';
@@ -42,13 +46,37 @@ class _LoginScreenState extends State<LoginScreen> {
     return null;
   }
 
-  void _handleLogin() {
+  Future<void> _handleLogin() async {
     if (!_formKey.currentState!.validate()) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Authentication is not available in this prototype yet.'),
-      ),
+
+    final auth = AuthScope.of(context);
+
+    final success = await auth.signIn(
+      email: _emailController.text.trim(),
+      password: _passwordController.text,
     );
+
+    if (!mounted) return;
+
+    if (success) {
+      final user = auth.currentUser!;
+
+      final dashboard = user.role == UserRole.student
+          ? const StudentDashboardScreen()
+          : const TutorDashboardScreen();
+
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute<void>(builder: (_) => dashboard),
+        (route) => false,
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(auth.errorMessage ?? 'Login failed.'),
+          backgroundColor: Theme.of(context).colorScheme.error,
+        ),
+      );
+    }
   }
 
   void _showRecoveryNotice() {
@@ -70,6 +98,7 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final auth = AuthScope.of(context);
 
     return Scaffold(
       appBar: AppBar(title: const Text('Login')),
@@ -120,13 +149,14 @@ class _LoginScreenState extends State<LoginScreen> {
                       child: AppButton(
                         label: 'Forgot Password?',
                         variant: AppButtonVariant.text,
-                        onPressed: _showRecoveryNotice,
+                        onPressed: auth.isLoading ? null : _showRecoveryNotice,
                       ),
                     ),
                     const SizedBox(height: AppSpacing.md),
                     AppButton(
                       label: 'Login',
-                      onPressed: _handleLogin,
+                      onPressed: auth.isLoading ? null : _handleLogin,
+                      isLoading: auth.isLoading,
                       isExpanded: true,
                       icon: Icons.login_rounded,
                     ),
@@ -138,24 +168,9 @@ class _LoginScreenState extends State<LoginScreen> {
                         AppButton(
                           label: 'Create Account',
                           variant: AppButtonVariant.text,
-                          onPressed: _openRegistration,
+                          onPressed: auth.isLoading ? null : _openRegistration,
                         ),
                       ],
-                    ),
-                    const SizedBox(height: AppSpacing.lg),
-                    Container(
-                      padding: const EdgeInsets.all(AppSpacing.md),
-                      decoration: BoxDecoration(
-                        color: theme.colorScheme.secondaryContainer.withValues(
-                          alpha: 0.5,
-                        ),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Text(
-                        'Prototype mode: real authentication is not available yet. Your credentials will not be submitted or saved.',
-                        textAlign: TextAlign.center,
-                        style: theme.textTheme.bodySmall,
-                      ),
                     ),
                   ],
                 ),

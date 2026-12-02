@@ -93,14 +93,6 @@ class RoleSelectionScreen extends StatelessWidget {
                       ],
                     ),
                   ),
-                  const SizedBox(height: AppSpacing.xl),
-                  Text(
-                    'Prototype mode: authentication and account creation are not available yet. No account is created or verified.',
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
                 ],
               ),
             ),

@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/domain/user_role.dart';
+import '../../../../core/providers/auth_scope.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_text_field.dart';
+import '../../../navigation/presentation/screens/student_dashboard_screen.dart';
+import '../../../navigation/presentation/screens/tutor_dashboard_screen.dart';
 import '../widgets/auth_header.dart';
 import '../widgets/password_field.dart';
 import 'login_screen.dart';
@@ -20,6 +24,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
+
   String? _selectedRole;
   bool _showRoleError = false;
 
@@ -68,20 +73,45 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     return null;
   }
 
-  void _handleRegistration() {
+  Future<void> _handleRegistration() async {
     final isValid = _formKey.currentState!.validate();
+
     setState(() {
       _showRoleError = _selectedRole == null;
     });
+
     if (!isValid || _selectedRole == null) return;
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(
-          'Account creation is not available in this prototype yet.',
-        ),
-      ),
+    final auth = AuthScope.of(context);
+
+    final success = await auth.register(
+      name: _nameController.text.trim(),
+      email: _emailController.text.trim(),
+      password: _passwordController.text,
+      role: _selectedRole!,
     );
+
+    if (!mounted) return;
+
+    if (success) {
+      final user = auth.currentUser!;
+
+      final dashboard = user.role == UserRole.student
+          ? const StudentDashboardScreen()
+          : const TutorDashboardScreen();
+
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute<void>(builder: (_) => dashboard),
+        (route) => false,
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(auth.errorMessage ?? 'Account creation failed.'),
+          backgroundColor: Theme.of(context).colorScheme.error,
+        ),
+      );
+    }
   }
 
   void _openLogin() {
@@ -93,6 +123,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final auth = AuthScope.of(context);
 
     return Scaffold(
       appBar: AppBar(title: const Text('Create Account')),
@@ -170,23 +201,27 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                           label: const Text('Student'),
                           avatar: const Icon(Icons.school_outlined),
                           selected: _selectedRole == 'Student',
-                          onSelected: (_) {
-                            setState(() {
-                              _selectedRole = 'Student';
-                              _showRoleError = false;
-                            });
-                          },
+                          onSelected: auth.isLoading
+                              ? null
+                              : (_) {
+                                  setState(() {
+                                    _selectedRole = 'Student';
+                                    _showRoleError = false;
+                                  });
+                                },
                         ),
                         ChoiceChip(
                           label: const Text('Tutor'),
                           avatar: const Icon(Icons.cast_for_education_outlined),
                           selected: _selectedRole == 'Tutor',
-                          onSelected: (_) {
-                            setState(() {
-                              _selectedRole = 'Tutor';
-                              _showRoleError = false;
-                            });
-                          },
+                          onSelected: auth.isLoading
+                              ? null
+                              : (_) {
+                                  setState(() {
+                                    _selectedRole = 'Tutor';
+                                    _showRoleError = false;
+                                  });
+                                },
                         ),
                       ],
                     ),
@@ -203,7 +238,8 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                     const SizedBox(height: AppSpacing.xl),
                     AppButton(
                       label: 'Create Account',
-                      onPressed: _handleRegistration,
+                      onPressed: auth.isLoading ? null : _handleRegistration,
+                      isLoading: auth.isLoading,
                       isExpanded: true,
                       icon: Icons.person_add_alt_rounded,
                     ),
@@ -215,24 +251,9 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                         AppButton(
                           label: 'Login',
                           variant: AppButtonVariant.text,
-                          onPressed: _openLogin,
+                          onPressed: auth.isLoading ? null : _openLogin,
                         ),
                       ],
-                    ),
-                    const SizedBox(height: AppSpacing.lg),
-                    Container(
-                      padding: const EdgeInsets.all(AppSpacing.md),
-                      decoration: BoxDecoration(
-                        color: theme.colorScheme.secondaryContainer.withValues(
-                          alpha: 0.5,
-                        ),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Text(
-                        'Prototype mode: account creation is not available yet. Your details will not be submitted or saved.',
-                        textAlign: TextAlign.center,
-                        style: theme.textTheme.bodySmall,
-                      ),
                     ),
                   ],
                 ),
