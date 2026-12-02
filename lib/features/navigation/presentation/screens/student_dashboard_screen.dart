@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/data/repositories/in_memory_booking_repository.dart';
+import '../../../../core/data/seed_data.dart';
+import '../../../booking_management/presentation/screens/my_bookings_screen.dart';
 import '../../../profile/presentation/screens/student_profile_screen.dart';
 import '../../../tutor_discovery/presentation/screens/tutor_discovery_screen.dart';
 import '../widgets/dashboard_placeholder.dart';
@@ -10,10 +13,15 @@ class StudentDashboardScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final repository = InMemoryBookingRepository(
+      initialBookings: SeedData.bookings,
+      initialEvents: SeedData.bookingEvents,
+    );
+
     return DashboardShell(
       title: 'Student Dashboard',
-      destinations: const [
-        DashboardDestination(
+      destinations: [
+        const DashboardDestination(
           label: 'Home',
           icon: Icons.home_outlined,
           selectedIcon: Icons.home_rounded,
@@ -25,7 +33,7 @@ class StudentDashboardScreen extends StatelessWidget {
             icon: Icons.school_rounded,
           ),
         ),
-        DashboardDestination(
+        const DashboardDestination(
           label: 'Find Tutors',
           icon: Icons.search_rounded,
           selectedIcon: Icons.person_search_rounded,
@@ -35,15 +43,12 @@ class StudentDashboardScreen extends StatelessWidget {
           label: 'Bookings',
           icon: Icons.calendar_month_outlined,
           selectedIcon: Icons.calendar_month_rounded,
-          page: DashboardPlaceholder(
-            title: 'My Bookings',
-            description:
-                'View your upcoming and past tutoring '
-                'sessions.',
-            icon: Icons.event_note_rounded,
+          page: MyBookingsScreen(
+            repository: repository,
+            studentId: 'student-001',
           ),
         ),
-        DashboardDestination(
+        const DashboardDestination(
           label: 'Profile',
           icon: Icons.person_outline_rounded,
           selectedIcon: Icons.person_rounded,
