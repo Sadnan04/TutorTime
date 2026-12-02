@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/domain/tutor_profile.dart';
+import '../../../../core/providers/auth_scope.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/app_section_header.dart';
 import '../../../../core/widgets/app_text_field.dart';
 import '../widgets/profile_header.dart';
-import '../widgets/profile_stat_card.dart';
 
 class TutorProfileScreen extends StatefulWidget {
   const TutorProfileScreen({super.key});
@@ -17,42 +18,69 @@ class TutorProfileScreen extends StatefulWidget {
 
 class _TutorProfileScreenState extends State<TutorProfileScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _nameController = TextEditingController(text: 'Rayhanul Islam');
-  final _subjectsController = TextEditingController(
-    text: 'Mathematics, Physics',
-  );
-  final _bioController = TextEditingController(
-    text: 'I enjoy helping students understand challenging concepts through practical examples.',
-  );
-  final _hourlyNoteController = TextEditingController(
-    text: 'Please contact me to discuss session arrangements.',
-  );
+  final _subjectsController = TextEditingController();
+  final _bioController = TextEditingController();
+  final _hourlyRateController = TextEditingController();
+  final _currencyController = TextEditingController(text: 'BDT');
 
-  String _savedName = 'Rayhanul Islam';
-  String _savedSubjects = 'Mathematics, Physics';
-  String _savedBio =
-      'I enjoy helping students understand challenging concepts through practical examples.';
-  String _savedHourlyNote =
-      'Please contact me to discuss session arrangements.';
-  int _savedSessionMinutes = 60;
-  int _selectedSessionMinutes = 60;
+  TutorProfile? _profile;
+  bool _isLoading = true;
+  bool _isSaving = false;
   bool _isEditing = false;
+  bool _profileLoadScheduled = false;
+  int _selectedSessionMinutes = 60;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+
+    if (_profileLoadScheduled) return;
+
+    _profileLoadScheduled = true;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _loadProfile();
+      }
+    });
+  }
 
   @override
   void dispose() {
-    _nameController.dispose();
     _subjectsController.dispose();
     _bioController.dispose();
-    _hourlyNoteController.dispose();
+    _hourlyRateController.dispose();
+    _currencyController.dispose();
     super.dispose();
   }
 
+  Future<void> _loadProfile() async {
+    final auth = AuthScope.of(context);
+
+    try {
+      final profile = await auth.getTutorProfile();
+
+      if (!mounted) return;
+
+      setState(() {
+        _profile = profile;
+        _isLoading = false;
+        _loadSavedValues();
+      });
+    } catch (error) {
+      if (!mounted) return;
+
+      setState(() => _isLoading = false);
+      _showMessage('Could not load tutor profile: $error');
+    }
+  }
+
   void _loadSavedValues() {
-    _nameController.text = _savedName;
-    _subjectsController.text = _savedSubjects;
-    _bioController.text = _savedBio;
-    _hourlyNoteController.text = _savedHourlyNote;
-    _selectedSessionMinutes = _savedSessionMinutes;
+    _subjectsController.text = _profile?.subjects.join(', ') ?? '';
+    _bioController.text = _profile?.biography ?? '';
+    _hourlyRateController.text = _profile?.hourlyRate.toString() ?? '';
+    _currencyController.text = _profile?.currency ?? 'BDT';
+    _selectedSessionMinutes = _profile?.sessionMinutes ?? 60;
   }
 
   void _startEditing() {
@@ -67,23 +95,63 @@ class _TutorProfileScreenState extends State<TutorProfileScreen> {
       _loadSavedValues();
       _isEditing = false;
     });
+
     _showMessage('Changes discarded.');
   }
 
-  void _saveProfile() {
+  Future<void> _saveProfile() async {
     if (!_formKey.currentState!.validate()) return;
 
-    setState(() {
-      _savedName = _nameController.text.trim();
-      _savedSubjects = _subjectsController.text.trim();
-      _savedBio = _bioController.text.trim();
-      _savedHourlyNote = _hourlyNoteController.text.trim();
-      _savedSessionMinutes = _selectedSessionMinutes;
-      _loadSavedValues();
-      _isEditing = false;
-    });
+    final auth = AuthScope.of(context);
+    final user = auth.currentUser;
 
-    _showMessage('Tutor profile updated for this session only.');
+    if (user == null) {
+      _showMessage('Please sign in again.');
+      return;
+    }
+
+    final rate = double.tryParse(_hourlyRateController.text.trim());
+
+    if (rate == null || !rate.isFinite || rate <= 0) {
+      _showMessage('Enter a valid hourly rate.');
+      return;
+    }
+
+    final subjects = _subjectsController.text
+        .split(',')
+        .map((subject) => subject.trim())
+        .where((subject) => subject.isNotEmpty)
+        .toList();
+
+    final profile = TutorProfile(
+      userId: user.id,
+      subjects: subjects,
+      biography: _bioController.text.trim(),
+      sessionMinutes: _selectedSessionMinutes,
+      hourlyRate: rate,
+      currency: _currencyController.text.trim().toUpperCase(),
+    );
+
+    setState(() => _isSaving = true);
+
+    try {
+      await auth.saveTutorProfile(profile);
+
+      if (!mounted) return;
+
+      setState(() {
+        _profile = profile;
+        _isEditing = false;
+        _isSaving = false;
+      });
+
+      _showMessage('Tutor profile saved successfully.');
+    } catch (error) {
+      if (!mounted) return;
+
+      setState(() => _isSaving = false);
+      _showMessage('Could not save profile: $error');
+    }
   }
 
   void _showMessage(String message) {
@@ -94,6 +162,12 @@ class _TutorProfileScreenState extends State<TutorProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final user = AuthScope.of(context).currentUser;
+
+    if (_isLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
     return SingleChildScrollView(
       primary: true,
       physics: const AlwaysScrollableScrollPhysics(),
@@ -105,28 +179,17 @@ class _TutorProfileScreenState extends State<TutorProfileScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               ProfileHeader(
-                name: _savedName,
+                name: user?.name ?? 'Tutor',
                 role: 'Tutor',
                 onPhotoTap: () =>
-                    _showMessage('Photo selection is a UI preview only.'),
-              ),
-              const SizedBox(height: AppSpacing.xl),
-              const AppSectionHeader(
-                title: 'Teaching activity',
-                subtitle: 'A snapshot of your tutoring activity.',
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              const ProfileStatCard(
-                label: 'Sessions taught',
-                value: '24',
-                icon: Icons.school_rounded,
+                    _showMessage('Photo upload is not available yet.'),
               ),
               const SizedBox(height: AppSpacing.xl),
               AppSectionHeader(
-                title: 'Tutor information',
+                title: 'Teaching profile',
                 subtitle: _isEditing
-                    ? 'Update your teaching profile.'
-                    : 'Your subjects and teaching preferences.',
+                    ? 'Update your subjects and teaching preferences.'
+                    : 'Your subjects, biography and session pricing.',
                 trailing: _isEditing
                     ? null
                     : IconButton(
@@ -137,23 +200,9 @@ class _TutorProfileScreenState extends State<TutorProfileScreen> {
               ),
               const SizedBox(height: AppSpacing.sm),
               AppCard(
-                child: _isEditing ? _buildEditForm() : _buildProfileDetails(),
-              ),
-              const SizedBox(height: AppSpacing.xl),
-              AppButton(
-                label: 'Log out',
-                icon: Icons.logout_rounded,
-                variant: AppButtonVariant.destructive,
-                isExpanded: true,
-                onPressed: () => _showMessage(
-                  'Logout is a prototype action. Authentication is not connected yet.',
-                ),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              Text(
-                'Prototype profile: changes are not saved to an account or database.',
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodySmall,
+                child: _isEditing
+                    ? _buildEditForm()
+                    : _buildProfileDetails(user?.name ?? 'Not available'),
               ),
             ],
           ),
@@ -169,26 +218,19 @@ class _TutorProfileScreenState extends State<TutorProfileScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           AppTextField(
-            label: 'Full name',
-            controller: _nameController,
-            hintText: 'Enter your full name',
-            isRequired: true,
-            validator: (value) => value == null || value.trim().isEmpty
-                ? 'Please enter your name.'
-                : value.trim().length < 2
-                ? 'Name must contain at least 2 characters.'
-                : null,
-          ),
-          const SizedBox(height: AppSpacing.md),
-          AppTextField(
             label: 'Subjects',
             controller: _subjectsController,
             hintText: 'e.g. Mathematics, Physics',
             helperText: 'Separate multiple subjects with commas.',
             isRequired: true,
-            validator: (value) => value == null || value.trim().isEmpty
-                ? 'Please add at least one subject.'
-                : null,
+            validator: (value) {
+              final subjects = (value ?? '')
+                  .split(',')
+                  .where((subject) => subject.trim().isNotEmpty);
+              return subjects.isEmpty
+                  ? 'Please add at least one subject.'
+                  : null;
+            },
           ),
           const SizedBox(height: AppSpacing.md),
           AppTextField(
@@ -201,7 +243,7 @@ class _TutorProfileScreenState extends State<TutorProfileScreen> {
                 ? 'Please add a short biography.'
                 : null,
           ),
-          const SizedBox(height: AppSpacing.lg),
+          const SizedBox(height: AppSpacing.md),
           Text(
             'Session duration',
             style: Theme.of(context).textTheme.titleMedium,
@@ -213,57 +255,98 @@ class _TutorProfileScreenState extends State<TutorProfileScreen> {
               ButtonSegment<int>(value: 60, label: Text('60 minutes')),
             ],
             selected: {_selectedSessionMinutes},
-            onSelectionChanged: (selection) {
-              setState(() {
-                _selectedSessionMinutes = selection.first;
-              });
+            onSelectionChanged: _isSaving
+                ? null
+                : (selection) {
+                    setState(() {
+                      _selectedSessionMinutes = selection.first;
+                    });
+                  },
+          ),
+          const SizedBox(height: AppSpacing.md),
+          AppTextField(
+            label: 'Hourly rate',
+            controller: _hourlyRateController,
+            hintText: 'e.g. 500',
+            isRequired: true,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            validator: (value) {
+              final rate = double.tryParse(value?.trim() ?? '');
+              if (rate == null || !rate.isFinite || rate <= 0) {
+                return 'Enter a valid rate greater than zero.';
+              }
+              return null;
             },
           ),
           const SizedBox(height: AppSpacing.md),
           AppTextField(
-            label: 'Hourly note',
-            controller: _hourlyNoteController,
-            hintText: 'Add an informational note for students',
-            helperText:
-                'Informational only. This is not a payment or pricing field.',
-            maxLines: 2,
+            label: 'Currency',
+            controller: _currencyController,
+            hintText: 'e.g. BDT',
+            isRequired: true,
+            validator: (value) => value == null || value.trim().isEmpty
+                ? 'Currency is required.'
+                : null,
           ),
           const SizedBox(height: AppSpacing.lg),
           AppButton(
-            label: 'Save changes',
+            label: 'Save profile',
             icon: Icons.check_rounded,
             isExpanded: true,
-            onPressed: _saveProfile,
+            isLoading: _isSaving,
+            onPressed: _isSaving ? null : _saveProfile,
           ),
           const SizedBox(height: AppSpacing.xs),
           AppButton(
             label: 'Cancel',
             variant: AppButtonVariant.secondary,
             isExpanded: true,
-            onPressed: _cancelEditing,
+            onPressed: _isSaving ? null : _cancelEditing,
           ),
         ],
       ),
     );
   }
 
-  Widget _buildProfileDetails() {
+  Widget _buildProfileDetails(String name) {
+    final profile = _profile;
+
+    if (profile == null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _detailItem('Full name', name),
+          const SizedBox(height: AppSpacing.md),
+          const Text(
+            'Your teaching profile is not complete yet. Add your subjects, biography and hourly rate.',
+          ),
+          const SizedBox(height: AppSpacing.md),
+          AppButton(
+            label: 'Complete profile',
+            icon: Icons.edit_outlined,
+            isExpanded: true,
+            onPressed: _startEditing,
+          ),
+        ],
+      );
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _detailItem('Full name', _savedName),
+        _detailItem('Full name', name),
         const SizedBox(height: AppSpacing.md),
         _detailItem('Account role', 'Tutor'),
         const SizedBox(height: AppSpacing.md),
-        _detailItem('Subjects', _savedSubjects),
+        _detailItem('Subjects', profile.subjects.join(', ')),
         const SizedBox(height: AppSpacing.md),
-        _detailItem('Biography', _savedBio),
+        _detailItem('Biography', profile.biography),
         const SizedBox(height: AppSpacing.md),
-        _detailItem('Session duration', '$_savedSessionMinutes minutes'),
+        _detailItem('Session duration', '${profile.sessionMinutes} minutes'),
         const SizedBox(height: AppSpacing.md),
         _detailItem(
-          'Hourly note',
-          _savedHourlyNote.isEmpty ? 'No note added.' : _savedHourlyNote,
+          'Hourly rate',
+          '${profile.currency} ${profile.hourlyRate.toStringAsFixed(2)}',
         ),
       ],
     );

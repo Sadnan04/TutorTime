@@ -1,10 +1,41 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tutortime/core/data/repositories/in_memory_auth_repository.dart';
+import 'package:tutortime/core/data/repositories/in_memory_student_repository.dart';
+import 'package:tutortime/core/data/repositories/in_memory_tutor_repository.dart';
+import 'package:tutortime/core/providers/auth_provider.dart';
+import 'package:tutortime/core/providers/auth_scope.dart';
 import 'package:tutortime/features/profile/presentation/screens/student_profile_screen.dart';
+import 'package:tutortime/core/domain/student_profile.dart';
 
 void main() {
+  late AuthProvider auth;
+  late InMemoryStudentRepository studentRepository;
+
+  setUp(() async {
+    studentRepository = InMemoryStudentRepository();
+
+    auth = AuthProvider(
+      authRepository: InMemoryAuthRepository(),
+      studentRepository: studentRepository,
+      tutorRepository: InMemoryTutorRepository(),
+    );
+
+    await auth.register(
+      name: 'Taylor Student',
+      email: 'student@example.com',
+      password: 'password123',
+      role: 'Student',
+    );
+  });
+
   Widget buildTestApp() {
-    return const MaterialApp(home: Scaffold(body: StudentProfileScreen()));
+    return MaterialApp(
+      home: AuthScope(
+        notifier: auth,
+        child: const Scaffold(body: StudentProfileScreen()),
+      ),
+    );
   }
 
   Future<void> openEditForm(WidgetTester tester) async {
@@ -20,98 +51,117 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('displays student name, role and sessions booked', (
-    tester,
-  ) async {
+  testWidgets('displays authenticated student details', (tester) async {
     await tester.pumpWidget(buildTestApp());
+    await tester.pumpAndSettle();
 
-    expect(find.text('Sadnan'), findsNWidgets(2));
+    expect(find.text('Taylor Student'), findsNWidgets(2));
     expect(find.text('Student'), findsNWidgets(2));
-    expect(find.text('Sessions booked'), findsOneWidget);
-    expect(find.text('12'), findsOneWidget);
+    expect(find.text('Learning profile'), findsOneWidget);
+    expect(find.text('Not added yet'), findsNWidgets(2));
   });
 
-  testWidgets('shows photo placeholder and simulated selection feedback', (
-    tester,
-  ) async {
+  testWidgets('shows profile photo placeholder feedback', (tester) async {
     await tester.pumpWidget(buildTestApp());
+    await tester.pumpAndSettle();
 
     expect(find.byType(CircleAvatar), findsOneWidget);
+
     await tester.tap(find.bySemanticsLabel('Choose profile photo'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Photo selection is a UI preview only.'), findsOneWidget);
+    expect(find.text('Photo upload is not available yet.'), findsOneWidget);
   });
 
-  testWidgets('edits and saves the student name', (tester) async {
+  testWidgets('saves student learning profile', (tester) async {
     await tester.pumpWidget(buildTestApp());
+    await tester.pumpAndSettle();
+
     await openEditForm(tester);
 
-    await tester.enterText(find.byType(TextFormField).first, 'Taylor Student');
-    await tapVisibleButton(tester, 'Save changes');
-
-    expect(find.text('Taylor Student'), findsNWidgets(2));
-    expect(find.text('Profile updated for this session only.'), findsOneWidget);
-    expect(find.text('Sadnan'), findsNothing);
-  });
-
-  testWidgets('validates an empty student name', (tester) async {
-    await tester.pumpWidget(buildTestApp());
-    await openEditForm(tester);
-
-    await tester.enterText(find.byType(TextFormField).first, '   ');
-    await tapVisibleButton(tester, 'Save changes');
-
-    expect(find.text('Please enter your name.'), findsOneWidget);
-  });
-
-  testWidgets('validates a name shorter than two characters', (tester) async {
-    await tester.pumpWidget(buildTestApp());
-    await openEditForm(tester);
-
-    await tester.enterText(find.byType(TextFormField).first, 'A');
-    await tapVisibleButton(tester, 'Save changes');
-
-    expect(
-      find.text('Name must contain at least 2 characters.'),
-      findsOneWidget,
+    await tester.enterText(find.byType(TextFormField).at(0), 'Undergraduate');
+    await tester.enterText(
+      find.byType(TextFormField).at(1),
+      'Mathematics, Exam preparation',
     );
+
+    await tapVisibleButton(tester, 'Save profile');
+
+    expect(find.text('Undergraduate'), findsOneWidget);
+    expect(find.text('Mathematics, Exam preparation'), findsOneWidget);
+    expect(find.text('Student profile saved successfully.'), findsOneWidget);
+
+    final savedProfile = await studentRepository.getStudentProfileByUserId(
+      auth.currentUser!.id,
+    );
+
+    expect(savedProfile, isNotNull);
+    expect(savedProfile!.educationLevel, 'Undergraduate');
+    expect(savedProfile.learningGoals, ['Mathematics', 'Exam preparation']);
   });
 
-  testWidgets('cancel discards unsaved student name changes', (tester) async {
+  testWidgets('validates empty education level', (tester) async {
     await tester.pumpWidget(buildTestApp());
+    await tester.pumpAndSettle();
+
     await openEditForm(tester);
 
-    await tester.enterText(find.byType(TextFormField).first, 'Unsaved Name');
+    await tester.enterText(find.byType(TextFormField).at(0), ' ');
+    await tester.enterText(find.byType(TextFormField).at(1), 'Mathematics');
+
+    await tapVisibleButton(tester, 'Save profile');
+
+    expect(find.text('Education level is required.'), findsOneWidget);
+  });
+
+  testWidgets('validates empty learning goals', (tester) async {
+    await tester.pumpWidget(buildTestApp());
+    await tester.pumpAndSettle();
+
+    await openEditForm(tester);
+
+    await tester.enterText(find.byType(TextFormField).at(0), 'Undergraduate');
+    await tester.enterText(find.byType(TextFormField).at(1), ' ,  ');
+
+    await tapVisibleButton(tester, 'Save profile');
+
+    expect(find.text('Please add at least one learning goal.'), findsOneWidget);
+  });
+
+  testWidgets('cancel discards unsaved changes', (tester) async {
+    await tester.pumpWidget(buildTestApp());
+    await tester.pumpAndSettle();
+
+    await openEditForm(tester);
+
+    await tester.enterText(
+      find.byType(TextFormField).at(0),
+      'Unsaved education',
+    );
+    await tester.enterText(find.byType(TextFormField).at(1), 'Unsaved goal');
+
     await tapVisibleButton(tester, 'Cancel');
 
-    expect(find.text('Sadnan'), findsNWidgets(2));
-    expect(find.text('Unsaved Name'), findsNothing);
+    expect(find.text('Not added yet'), findsNWidgets(2));
+    expect(find.text('Unsaved education'), findsNothing);
     expect(find.text('Changes discarded.'), findsOneWidget);
   });
 
-  testWidgets('shows prototype logout feedback', (tester) async {
-    await tester.pumpWidget(buildTestApp());
-    await tapVisibleButton(tester, 'Log out');
+  testWidgets('loads previously saved student profile', (tester) async {
+    final userId = auth.currentUser!.id;
 
-    expect(
-      find.text(
-        'Logout is a prototype action. Authentication is not connected yet.',
+    await studentRepository.saveStudentProfile(
+      StudentProfile(
+        userId: userId,
+        educationLevel: 'College',
+        learningGoals: ['Physics', 'Chemistry'],
       ),
-      findsOneWidget,
     );
-  });
 
-  testWidgets('explains that profile changes are not persistent', (
-    tester,
-  ) async {
     await tester.pumpWidget(buildTestApp());
+    await tester.pumpAndSettle();
 
-    expect(
-      find.text(
-        'Prototype profile: changes are not saved to an account or database.',
-      ),
-      findsOneWidget,
-    );
+    expect(find.text('College'), findsOneWidget);
+    expect(find.text('Physics, Chemistry'), findsOneWidget);
   });
 }

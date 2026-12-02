@@ -1,10 +1,56 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tutortime/core/data/repositories/in_memory_auth_repository.dart';
+import 'package:tutortime/core/data/repositories/in_memory_student_repository.dart';
+import 'package:tutortime/core/data/repositories/in_memory_tutor_repository.dart';
+import 'package:tutortime/core/domain/tutor_profile.dart';
+import 'package:tutortime/core/providers/auth_provider.dart';
+import 'package:tutortime/core/providers/auth_scope.dart';
 import 'package:tutortime/features/profile/presentation/screens/tutor_profile_screen.dart';
 
 void main() {
+  late AuthProvider auth;
+  late InMemoryTutorRepository tutorRepository;
+
+  setUp(() async {
+    tutorRepository = InMemoryTutorRepository();
+
+    auth = AuthProvider(
+      authRepository: InMemoryAuthRepository(),
+      studentRepository: InMemoryStudentRepository(),
+      tutorRepository: tutorRepository,
+    );
+
+    final registered = await auth.register(
+      name: 'Rayhanul Islam',
+      email: 'tutor@example.com',
+      password: 'password123',
+      role: 'Tutor',
+    );
+
+    expect(registered, isTrue);
+
+    final saved = await auth.saveTutorProfile(
+      TutorProfile(
+        userId: auth.currentUser!.id,
+        subjects: ['Mathematics', 'Physics'],
+        biography: 'I enjoy helping students understand difficult topics.',
+        sessionMinutes: 60,
+        hourlyRate: 500,
+        currency: 'BDT',
+      ),
+    );
+
+    expect(saved, isTrue);
+  });
+
   Widget buildTestApp() {
-    return const MaterialApp(home: Scaffold(body: TutorProfileScreen()));
+    return MaterialApp(
+      home: AuthScope(
+        notifier: auth,
+        child: const Scaffold(body: TutorProfileScreen()),
+      ),
+    );
   }
 
   Future<void> openEditForm(WidgetTester tester) async {
@@ -20,77 +66,80 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('displays tutor profile details and sessions taught', (
-    tester,
-  ) async {
+  testWidgets('displays authenticated tutor profile details', (tester) async {
     await tester.pumpWidget(buildTestApp());
+    await tester.pumpAndSettle();
 
     expect(find.text('Rayhanul Islam'), findsNWidgets(2));
     expect(find.text('Tutor'), findsNWidgets(2));
+    expect(find.text('Teaching profile'), findsOneWidget);
     expect(find.text('Mathematics, Physics'), findsOneWidget);
-    expect(find.textContaining('I enjoy helping students'), findsOneWidget);
-    expect(find.text('60 minutes'), findsOneWidget);
-    expect(find.text('Sessions taught'), findsOneWidget);
-    expect(find.text('24'), findsOneWidget);
     expect(
-      find.text('Please contact me to discuss session arrangements.'),
+      find.text('I enjoy helping students understand difficult topics.'),
       findsOneWidget,
     );
+    expect(find.text('60 minutes'), findsOneWidget);
+    expect(find.text('BDT 500.00'), findsOneWidget);
   });
 
-  testWidgets('shows photo placeholder and simulated selection feedback', (
-    tester,
-  ) async {
+  testWidgets('shows profile photo placeholder feedback', (tester) async {
     await tester.pumpWidget(buildTestApp());
+    await tester.pumpAndSettle();
 
     expect(find.byType(CircleAvatar), findsOneWidget);
+
     await tester.tap(find.bySemanticsLabel('Choose profile photo'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Photo selection is a UI preview only.'), findsOneWidget);
+    expect(find.text('Photo upload is not available yet.'), findsOneWidget);
   });
 
   testWidgets('edits and saves tutor profile information', (tester) async {
     await tester.pumpWidget(buildTestApp());
+    await tester.pumpAndSettle();
+
     await openEditForm(tester);
 
-    await tester.enterText(find.byType(TextFormField).at(0), 'Taylor Tutor');
     await tester.enterText(
-      find.byType(TextFormField).at(1),
+      find.byType(TextFormField).at(0),
       'Computer Science, Java',
     );
     await tester.enterText(
-      find.byType(TextFormField).at(2),
+      find.byType(TextFormField).at(1),
       'I teach programming to beginners.',
     );
-    await tester.enterText(
-      find.byType(TextFormField).at(3),
-      'Flexible session arrangements.',
-    );
+    await tester.enterText(find.byType(TextFormField).at(2), '800');
+    await tester.enterText(find.byType(TextFormField).at(3), 'usd');
 
-    await tester.ensureVisible(find.text('Save changes'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Save changes'));
-    await tester.pumpAndSettle();
+    await tapVisibleButton(tester, 'Save profile');
 
-    expect(find.text('Taylor Tutor'), findsNWidgets(2));
     expect(find.text('Computer Science, Java'), findsOneWidget);
     expect(find.text('I teach programming to beginners.'), findsOneWidget);
-    expect(find.text('Flexible session arrangements.'), findsOneWidget);
-    expect(
-      find.text('Tutor profile updated for this session only.'),
-      findsOneWidget,
+    expect(find.text('USD 800.00'), findsOneWidget);
+    expect(find.text('Tutor profile saved successfully.'), findsOneWidget);
+
+    final savedProfile = await tutorRepository.getTutorById(
+      auth.currentUser!.id,
     );
+
+    expect(savedProfile, isNotNull);
+    expect(savedProfile!.subjects, ['Computer Science', 'Java']);
+    expect(savedProfile.biography, 'I teach programming to beginners.');
+    expect(savedProfile.hourlyRate, 800);
+    expect(savedProfile.currency, 'USD');
   });
 
   testWidgets('allows selecting a 30-minute session duration', (tester) async {
     await tester.pumpWidget(buildTestApp());
+    await tester.pumpAndSettle();
+
     await openEditForm(tester);
 
     final thirtyMinuteOption = find.descendant(
       of: find.byType(SegmentedButton<int>),
       matching: find.text('30 minutes'),
     );
+
     await tester.ensureVisible(thirtyMinuteOption);
     await tester.pumpAndSettle();
     await tester.tap(thirtyMinuteOption);
@@ -104,63 +153,41 @@ void main() {
     );
   });
 
-  testWidgets('validates required tutor fields', (tester) async {
+  testWidgets('validates required tutor profile fields', (tester) async {
     await tester.pumpWidget(buildTestApp());
+    await tester.pumpAndSettle();
+
     await openEditForm(tester);
 
-    for (var index = 0; index < 3; index++) {
+    for (var index = 0; index < 4; index++) {
       await tester.enterText(find.byType(TextFormField).at(index), ' ');
     }
 
-    await tapVisibleButton(tester, 'Save changes');
+    await tapVisibleButton(tester, 'Save profile');
 
-    expect(find.text('Please enter your name.'), findsOneWidget);
     expect(find.text('Please add at least one subject.'), findsOneWidget);
     expect(find.text('Please add a short biography.'), findsOneWidget);
-  });
-
-  testWidgets('clears validation errors after valid values are entered', (
-    tester,
-  ) async {
-    await tester.pumpWidget(buildTestApp());
-    await openEditForm(tester);
-
-    for (var index = 0; index < 3; index++) {
-      await tester.enterText(find.byType(TextFormField).at(index), ' ');
-    }
-    await tapVisibleButton(tester, 'Save changes');
-
-    await tester.enterText(
-      find.byType(TextFormField).at(0),
-      'Rayhanul Islam Updated',
-    );
-    await tester.enterText(find.byType(TextFormField).at(1), 'Mathematics');
-    await tester.enterText(
-      find.byType(TextFormField).at(2),
-      'I teach mathematics.',
-    );
-    await tapVisibleButton(tester, 'Save changes');
-
-    expect(find.text('Please enter your name.'), findsNothing);
-    expect(find.text('Please add at least one subject.'), findsNothing);
-    expect(find.text('Please add a short biography.'), findsNothing);
-    expect(
-      find.text('Tutor profile updated for this session only.'),
-      findsOneWidget,
-    );
+    expect(find.text('Enter a valid rate greater than zero.'), findsOneWidget);
+    expect(find.text('Currency is required.'), findsOneWidget);
   });
 
   testWidgets('cancel discards unsaved tutor profile changes', (tester) async {
     await tester.pumpWidget(buildTestApp());
+    await tester.pumpAndSettle();
+
     await openEditForm(tester);
 
-    await tester.enterText(find.byType(TextFormField).at(0), 'Unsaved Tutor');
-    await tester.enterText(find.byType(TextFormField).at(1), 'Unsaved Subject');
+    await tester.enterText(find.byType(TextFormField).at(0), 'Unsaved Subject');
+    await tester.enterText(
+      find.byType(TextFormField).at(1),
+      'Unsaved biography',
+    );
 
     final thirtyMinuteOption = find.descendant(
       of: find.byType(SegmentedButton<int>),
       matching: find.text('30 minutes'),
     );
+
     await tester.ensureVisible(thirtyMinuteOption);
     await tester.pumpAndSettle();
     await tester.tap(thirtyMinuteOption);
@@ -168,47 +195,32 @@ void main() {
 
     await tapVisibleButton(tester, 'Cancel');
 
-    expect(find.text('Rayhanul Islam'), findsNWidgets(2));
     expect(find.text('Mathematics, Physics'), findsOneWidget);
+    expect(
+      find.text('I enjoy helping students understand difficult topics.'),
+      findsOneWidget,
+    );
     expect(find.text('60 minutes'), findsOneWidget);
     expect(find.text('Changes discarded.'), findsOneWidget);
   });
 
-  testWidgets('shows prototype logout feedback', (tester) async {
-    await tester.pumpWidget(buildTestApp());
-    await tapVisibleButton(tester, 'Log out');
-
-    expect(
-      find.text(
-        'Logout is a prototype action. Authentication is not connected yet.',
-      ),
-      findsOneWidget,
-    );
-  });
-
-  testWidgets('explains that tutor profile changes are not persistent', (
-    tester,
-  ) async {
-    await tester.pumpWidget(buildTestApp());
-
-    expect(
-      find.text(
-        'Prototype profile: changes are not saved to an account or database.',
-      ),
-      findsOneWidget,
-    );
-  });
   testWidgets('scrolls tutor profile when swiped upward', (tester) async {
     await tester.pumpWidget(buildTestApp());
-
-    final scrollView = find.byType(SingleChildScrollView);
-    final hourlyNote = find.text('Hourly note');
-    final positionBefore = tester.getTopLeft(hourlyNote).dy;
-
-    await tester.drag(scrollView, const Offset(0, -500));
     await tester.pumpAndSettle();
 
-    final positionAfter = tester.getTopLeft(hourlyNote).dy;
+    await openEditForm(tester);
+
+    final saveButton = find.text('Save profile');
+    final positionBefore = tester.getTopLeft(saveButton).dy;
+
+    await tester.drag(
+      find.byType(SingleChildScrollView),
+      const Offset(0, -500),
+    );
+    await tester.pumpAndSettle();
+
+    final positionAfter = tester.getTopLeft(saveButton).dy;
+
     expect(positionAfter, lessThan(positionBefore));
   });
 }

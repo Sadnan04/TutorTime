@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/domain/student_profile.dart';
+import '../../../../core/providers/auth_scope.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/app_section_header.dart';
 import '../../../../core/widgets/app_text_field.dart';
 import '../widgets/profile_header.dart';
-import '../widgets/profile_stat_card.dart';
 
 class StudentProfileScreen extends StatefulWidget {
   const StudentProfileScreen({super.key});
@@ -17,41 +18,123 @@ class StudentProfileScreen extends StatefulWidget {
 
 class _StudentProfileScreenState extends State<StudentProfileScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _nameController = TextEditingController(text: 'Sadnan');
-  String _savedName = 'Sadnan';
+  final _educationController = TextEditingController();
+  final _goalsController = TextEditingController();
+
+  bool _isLoading = true;
+  bool _isSaving = false;
   bool _isEditing = false;
+  bool _profileLoadScheduled = false;
+
+  StudentProfile? _profile;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+
+    if (!_profileLoadScheduled) {
+      _profileLoadScheduled = true;
+
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _loadProfile();
+        }
+      });
+    }
+  }
 
   @override
   void dispose() {
-    _nameController.dispose();
+    _educationController.dispose();
+    _goalsController.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadProfile() async {
+    try {
+      final auth = AuthScope.of(context);
+      final profile = await auth.getStudentProfile();
+
+      if (!mounted) return;
+
+      setState(() {
+        _profile = profile;
+        _isLoading = false;
+
+        if (profile != null) {
+          _educationController.text = profile.educationLevel;
+          _goalsController.text = profile.learningGoals.join(', ');
+        }
+      });
+    } catch (error) {
+      if (!mounted) return;
+
+      setState(() => _isLoading = false);
+      _showMessage('Could not load student profile: $error');
+    }
   }
 
   void _startEditing() {
     setState(() {
-      _nameController.text = _savedName;
+      _educationController.text = _profile?.educationLevel ?? '';
+      _goalsController.text = _profile?.learningGoals.join(', ') ?? '';
       _isEditing = true;
     });
   }
 
   void _cancelEditing() {
     setState(() {
-      _nameController.text = _savedName;
+      _educationController.text = _profile?.educationLevel ?? '';
+      _goalsController.text = _profile?.learningGoals.join(', ') ?? '';
       _isEditing = false;
     });
+
     _showMessage('Changes discarded.');
   }
 
-  void _saveProfile() {
+  Future<void> _saveProfile() async {
     if (!_formKey.currentState!.validate()) return;
 
-    setState(() {
-      _savedName = _nameController.text.trim();
-      _nameController.text = _savedName;
-      _isEditing = false;
-    });
+    final auth = AuthScope.of(context);
+    final user = auth.currentUser;
 
-    _showMessage('Profile updated for this session only.');
+    if (user == null) {
+      _showMessage('Please sign in again.');
+      return;
+    }
+
+    final goals = _goalsController.text
+        .split(',')
+        .map((goal) => goal.trim())
+        .where((goal) => goal.isNotEmpty)
+        .toList();
+
+    final profile = StudentProfile(
+      userId: user.id,
+      educationLevel: _educationController.text.trim(),
+      learningGoals: goals,
+    );
+
+    setState(() => _isSaving = true);
+
+    try {
+      await auth.saveStudentProfile(profile);
+
+      if (!mounted) return;
+
+      setState(() {
+        _profile = profile;
+        _isEditing = false;
+        _isSaving = false;
+      });
+
+      _showMessage('Student profile saved successfully.');
+    } catch (error) {
+      if (!mounted) return;
+
+      setState(() => _isSaving = false);
+      _showMessage('Could not save profile: $error');
+    }
   }
 
   void _showMessage(String message) {
@@ -62,6 +145,12 @@ class _StudentProfileScreenState extends State<StudentProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final user = AuthScope.of(context).currentUser;
+
+    if (_isLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
     return SingleChildScrollView(
       padding: const EdgeInsets.all(AppSpacing.lg),
       child: Center(
@@ -71,28 +160,17 @@ class _StudentProfileScreenState extends State<StudentProfileScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               ProfileHeader(
-                name: _savedName,
+                name: user?.name ?? 'Student',
                 role: 'Student',
                 onPhotoTap: () =>
-                    _showMessage('Photo selection is a UI preview only.'),
-              ),
-              const SizedBox(height: AppSpacing.xl),
-              const AppSectionHeader(
-                title: 'Learning activity',
-                subtitle: 'A snapshot of your tutoring activity.',
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              const ProfileStatCard(
-                label: 'Sessions booked',
-                value: '12',
-                icon: Icons.event_available_rounded,
+                    _showMessage('Photo upload is not available yet.'),
               ),
               const SizedBox(height: AppSpacing.xl),
               AppSectionHeader(
-                title: 'Personal information',
+                title: 'Learning profile',
                 subtitle: _isEditing
-                    ? 'Update your display name.'
-                    : 'Your student profile details.',
+                    ? 'Tell tutors about your education and goals.'
+                    : 'Your education details and learning goals.',
                 trailing: _isEditing
                     ? null
                     : IconButton(
@@ -110,34 +188,48 @@ class _StudentProfileScreenState extends State<StudentProfileScreen> {
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             AppTextField(
-                              label: 'Full name',
-                              controller: _nameController,
-                              hintText: 'Enter your full name',
+                              label: 'Education level',
+                              controller: _educationController,
+                              hintText: 'e.g. Undergraduate',
                               isRequired: true,
-                              textInputAction: TextInputAction.done,
+                              validator: (value) =>
+                                  value == null || value.trim().isEmpty
+                                  ? 'Education level is required.'
+                                  : null,
+                            ),
+                            const SizedBox(height: AppSpacing.md),
+                            AppTextField(
+                              label: 'Learning goals',
+                              controller: _goalsController,
+                              hintText: 'e.g. Mathematics, Exam preparation',
+                              helperText:
+                                  'Separate multiple goals with commas.',
+                              isRequired: true,
+                              maxLines: 3,
                               validator: (value) {
-                                if (value == null || value.trim().isEmpty) {
-                                  return 'Please enter your name.';
-                                }
-                                if (value.trim().length < 2) {
-                                  return 'Name must contain at least 2 characters.';
-                                }
-                                return null;
+                                final goals = (value ?? '')
+                                    .split(',')
+                                    .where((goal) => goal.trim().isNotEmpty);
+
+                                return goals.isEmpty
+                                    ? 'Please add at least one learning goal.'
+                                    : null;
                               },
                             ),
                             const SizedBox(height: AppSpacing.lg),
                             AppButton(
-                              label: 'Save changes',
+                              label: 'Save profile',
                               icon: Icons.check_rounded,
                               isExpanded: true,
-                              onPressed: _saveProfile,
+                              isLoading: _isSaving,
+                              onPressed: _isSaving ? null : _saveProfile,
                             ),
                             const SizedBox(height: AppSpacing.xs),
                             AppButton(
                               label: 'Cancel',
                               variant: AppButtonVariant.secondary,
                               isExpanded: true,
-                              onPressed: _cancelEditing,
+                              onPressed: _isSaving ? null : _cancelEditing,
                             ),
                           ],
                         ),
@@ -145,48 +237,51 @@ class _StudentProfileScreenState extends State<StudentProfileScreen> {
                     : Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
+                          _detailItem(
                             'Full name',
-                            style: Theme.of(context).textTheme.labelMedium,
-                          ),
-                          const SizedBox(height: AppSpacing.xs),
-                          Text(
-                            _savedName,
-                            style: Theme.of(context).textTheme.bodyLarge,
+                            user?.name ?? 'Not available',
                           ),
                           const SizedBox(height: AppSpacing.md),
-                          Text(
-                            'Account role',
-                            style: Theme.of(context).textTheme.labelMedium,
+                          _detailItem('Account role', 'Student'),
+                          const SizedBox(height: AppSpacing.md),
+                          _detailItem(
+                            'Education level',
+                            _profile?.educationLevel ?? 'Not added yet',
                           ),
-                          const SizedBox(height: AppSpacing.xs),
-                          Text(
-                            'Student',
-                            style: Theme.of(context).textTheme.bodyLarge,
+                          const SizedBox(height: AppSpacing.md),
+                          _detailItem(
+                            'Learning goals',
+                            _profile == null
+                                ? 'Not added yet'
+                                : _profile!.learningGoals.join(', '),
                           ),
+                          if (_profile == null) ...[
+                            const SizedBox(height: AppSpacing.md),
+                            Text(
+                              'Complete your learning profile so tutors can understand your goals.',
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ],
                         ],
                       ),
-              ),
-              const SizedBox(height: AppSpacing.xl),
-              AppButton(
-                label: 'Log out',
-                icon: Icons.logout_rounded,
-                variant: AppButtonVariant.destructive,
-                isExpanded: true,
-                onPressed: () => _showMessage(
-                  'Logout is a prototype action. Authentication is not connected yet.',
-                ),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              Text(
-                'Prototype profile: changes are not saved to an account or database.',
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodySmall,
               ),
             ],
           ),
         ),
       ),
+    );
+  }
+
+  Widget _detailItem(String label, String value) {
+    final theme = Theme.of(context);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: theme.textTheme.labelMedium),
+        const SizedBox(height: AppSpacing.xs),
+        Text(value, style: theme.textTheme.bodyLarge),
+      ],
     );
   }
 }
