@@ -74,17 +74,16 @@ class _TimeOffSectionState extends State<TimeOffSection> {
 
     if (!mounted || end == null) return;
 
-    final reasonController = TextEditingController(
-      text: existing?.reason ?? '',
-    );
+    var reasonValue = existing?.reason ?? '';
 
     final reason = await showDialog<String>(
       context: context,
       builder: (dialogContext) {
         return AlertDialog(
           title: Text(index == null ? 'Add time off' : 'Edit time off'),
-          content: TextField(
-            controller: reasonController,
+          content: TextFormField(
+            initialValue: reasonValue,
+            onChanged: (value) => reasonValue = value,
             maxLines: 3,
             decoration: const InputDecoration(
               labelText: 'Reason (optional)',
@@ -98,16 +97,13 @@ class _TimeOffSectionState extends State<TimeOffSection> {
               child: const Text('Cancel'),
             ),
             FilledButton(
-              onPressed: () =>
-                  Navigator.pop(dialogContext, reasonController.text.trim()),
+              onPressed: () => Navigator.pop(dialogContext, reasonValue.trim()),
               child: const Text('Save'),
             ),
           ],
         );
       },
     );
-
-    reasonController.dispose();
 
     if (!mounted || reason == null) return;
 
