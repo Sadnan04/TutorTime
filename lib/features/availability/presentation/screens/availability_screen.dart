@@ -1,16 +1,19 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/domain/availability_interval.dart' as core;
+import '../../../../core/domain/booking.dart';
 import '../../../../core/domain/time_off.dart';
 import '../../../../core/domain/user_role.dart';
 import '../../../../core/domain/weekly_availability.dart';
 import '../../../../core/providers/auth_scope.dart';
-import '../../../../core/providers/availability_scope.dart';
 import '../../../../core/providers/availability_provider.dart';
+import '../../../../core/providers/availability_scope.dart';
+import '../../../../core/providers/booking_scope.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/app_section_header.dart';
+import '../../../booking_management/presentation/widgets/cancellation_reason_dialog.dart';
 import '../../domain/availability_interval.dart' as editor;
 import '../widgets/time_off_section.dart';
 import '../widgets/weekly_availability_section.dart';
@@ -184,6 +187,75 @@ class _AvailabilityScreenState extends State<AvailabilityScreen> {
     return DateTime.utc(date.year, date.month, date.day);
   }
 
+  List<TimeOff> _buildCandidateTimeOffs(String tutorId) {
+    return _workingTimeOff.map((entry) {
+      final startAt = _utcDate(entry.startDate);
+      final endAt = _utcDate(entry.endDate.add(const Duration(days: 1)));
+
+      return TimeOff(
+        id: entry.id ?? DateTime.now().microsecondsSinceEpoch.toString(),
+        tutorId: tutorId,
+        startAt: startAt,
+        endAt: endAt,
+        reason: entry.reason.trim().isEmpty ? null : entry.reason.trim(),
+      );
+    }).toList();
+  }
+
+  Future<void> _refreshConflicts() async {
+    final tutorId = _requestedTutorId;
+    final provider = _availabilityProvider;
+    if (tutorId == null || provider == null) return;
+
+    final conflicts = await provider.checkTimeOffConflicts(
+      tutorId: tutorId,
+      candidateTimeOffs: _buildCandidateTimeOffs(tutorId),
+    );
+    if (!mounted) return;
+    if (conflicts.isEmpty && _saveError != null) {
+      setState(() => _saveError = null);
+    }
+  }
+
+  Future<void> _cancelConflictingBooking(Booking booking) async {
+    final tutorId = _requestedTutorId;
+    if (tutorId == null || _isSaving) return;
+
+    final bookingProvider = BookingScope.maybeOf(context);
+    if (bookingProvider == null) {
+      _showMessage('Booking service is unavailable.');
+      return;
+    }
+
+    final reason = await showDialog<String>(
+      context: context,
+      builder: (_) => const CancellationReasonDialog(
+        title: 'Cancel conflicting session',
+        fieldLabel: 'Required cancellation reason',
+      ),
+    );
+
+    if (reason == null || !mounted) return;
+
+    try {
+      await bookingProvider.cancelByTutor(
+        bookingId: booking.id,
+        tutorId: tutorId,
+        reason: reason,
+      );
+      if (!mounted) return;
+      await _refreshConflicts();
+      if (!mounted) return;
+      _showMessage('Conflicting booking cancelled.');
+    } catch (error) {
+      if (!mounted) return;
+      _showMessage(
+        bookingProvider.errorMessage ??
+            error.toString().replaceFirst('Bad state: ', ''),
+      );
+    }
+  }
+
   Future<void> _saveChanges() async {
     final tutorId = _requestedTutorId;
     final provider = _availabilityProvider;
@@ -196,6 +268,19 @@ class _AvailabilityScreenState extends State<AvailabilityScreen> {
     });
 
     try {
+      final candidateTimeOffs = _buildCandidateTimeOffs(tutorId);
+      final conflicts = await provider.checkTimeOffConflicts(
+        tutorId: tutorId,
+        candidateTimeOffs: candidateTimeOffs,
+      );
+
+      if (conflicts.isNotEmpty) {
+        throw StateError(
+          'Resolve ${conflicts.length} conflicting active booking(s) '
+          'before saving time off.',
+        );
+      }
+
       for (var day = 0; day < _weekdays.length; day++) {
         final intervals = _workingAvailability[_weekdays[day]] ?? [];
 
@@ -245,18 +330,7 @@ class _AvailabilityScreenState extends State<AvailabilityScreen> {
         }
       }
 
-      for (final entry in _workingTimeOff) {
-        final startAt = _utcDate(entry.startDate);
-        final endAt = _utcDate(entry.endDate.add(const Duration(days: 1)));
-
-        final record = TimeOff(
-          id: entry.id ?? DateTime.now().microsecondsSinceEpoch.toString(),
-          tutorId: tutorId,
-          startAt: startAt,
-          endAt: endAt,
-          reason: entry.reason.trim().isEmpty ? null : entry.reason.trim(),
-        );
-
+      for (final record in candidateTimeOffs) {
         final saved = await provider.saveTimeOff(record);
 
         if (!saved) {
@@ -278,6 +352,7 @@ class _AvailabilityScreenState extends State<AvailabilityScreen> {
         _syncEditorsFromProvider(provider);
         _isSaving = false;
       });
+      provider.clearConflicts();
 
       _showMessage('Availability saved locally.');
     } catch (error) {
@@ -306,6 +381,7 @@ class _AvailabilityScreenState extends State<AvailabilityScreen> {
       _workingAvailability = _copyAvailability(_savedAvailability);
       _workingTimeOff = List<TimeOffEntry>.of(_savedTimeOff);
     });
+    _availabilityProvider?.clearConflicts();
 
     _showMessage('Unsaved changes discarded.');
   }
@@ -325,9 +401,95 @@ class _AvailabilityScreenState extends State<AvailabilityScreen> {
     );
   }
 
+  Widget _buildConflictsCard(BuildContext context, List<Booking> conflicts) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final localizations = MaterialLocalizations.of(context);
+
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.warning_amber_rounded, color: colors.error),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Text(
+                  'Conflicting active bookings (${conflicts.length})',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    color: colors.error,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            'Cancel affected sessions before saving time off. Existing bookings are never removed automatically.',
+            style: theme.textTheme.bodySmall,
+          ),
+          const SizedBox(height: AppSpacing.md),
+          for (final booking in conflicts) ...[
+            Builder(
+              builder: (context) {
+                final localStart = booking.startAt.toLocal();
+                final localEnd = booking.endAt.toLocal();
+                final dateLabel = localizations.formatMediumDate(localStart);
+                final startLabel = localizations.formatTimeOfDay(
+                  TimeOfDay.fromDateTime(localStart),
+                );
+                final endLabel = localizations.formatTimeOfDay(
+                  TimeOfDay.fromDateTime(localEnd),
+                );
+
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              booking.subject,
+                              style: theme.textTheme.titleSmall,
+                            ),
+                            Text(
+                              '$dateLabel • $startLabel – $endLabel',
+                              style: theme.textTheme.bodySmall,
+                            ),
+                            Text(
+                              'Student: ${booking.studentId}',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: colors.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: _isSaving
+                            ? null
+                            : () => _cancelConflictingBooking(booking),
+                        child: const Text('Cancel booking'),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final conflicts = _availabilityProvider?.conflictingBookings ?? const [];
 
     if (_requestedTutorId == null) {
       return _messageView(
@@ -433,8 +595,13 @@ class _AvailabilityScreenState extends State<AvailabilityScreen> {
                 initialEntries: _workingTimeOff,
                 onChanged: (entries) {
                   _workingTimeOff = List<TimeOffEntry>.of(entries);
+                  _refreshConflicts();
                 },
               ),
+              if (conflicts.isNotEmpty) ...[
+                const SizedBox(height: AppSpacing.md),
+                _buildConflictsCard(context, conflicts),
+              ],
               const SizedBox(height: AppSpacing.xl),
               if (_saveError != null) ...[
                 Text(

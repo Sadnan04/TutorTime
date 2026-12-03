@@ -123,4 +123,10 @@
   - Added `Scheduling timezone` IANA selector (`_timeZoneId` / `_savedTimeZoneId`), cancel rollback, save-error preservation (`_saveError`), and `AvailabilityProvider.isSaving` + clean error formatting.
   - Verified `dart format`, `flutter analyze --no-pub` (0 issues), and `flutter test --no-pub` (409 tests passed, including timezone persistence, double-submit protection, and booking-preservation tests).
   - Remaining before closing `TUT-008`: live Firestore availability smoke test and PR review/merge.
+- `TUT-009` (Implement date-specific time-off and conflict workflow) implementation added on `feature/TUT-009-time-off-conflicts`:
+  - Added `AvailabilityProvider.findOverlappingActiveBookings`, `checkTimeOffConflicts`, `clearConflicts`, and pre-save conflict blocking in `saveTimeOff` (wired with `BookingRepository` in `AppDependencies.fromRepositories`).
+  - Updated `AvailabilityScreen` to preview affected upcoming bookings when time-off changes, block saving while conflicts remain, and allow resolving each conflict via `CancellationReasonDialog` + `BookingProvider.cancelByTutor` without silently removing existing bookings.
+  - Added unit and widget tests in `test/core/providers/availability_provider_test.dart` and `test/features/availability/presentation/availability_screen_test.dart`.
+  - Verified `dart format`, `flutter analyze --no-pub` (0 issues), and `flutter test` (412 tests passed).
+  - Remaining before closing `TUT-009`: live Firestore time-off smoke test and PR review/merge.
 - Continue using a separate feature branch and reviewed pull request for each implementation ticket.
