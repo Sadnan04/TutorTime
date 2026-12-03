@@ -70,9 +70,57 @@ class InMemoryBookingRepository implements BookingRepository {
 
   @override
   Future<List<Booking>> getBookingsForTutor(String tutorId) async {
-    return List.unmodifiable(
-      _bookings.values.where((booking) => booking.tutorId == tutorId),
+    return _tutorBookingsSnapshot(tutorId);
+  }
+
+  @override
+  Stream<List<Booking>> watchBookingsForTutor(
+    String tutorId, {
+    DateTime? rangeStartUtc,
+    DateTime? rangeEndUtc,
+    int limit = 30,
+  }) async* {
+    yield _tutorBookingsSnapshot(
+      tutorId,
+      rangeStartUtc: rangeStartUtc,
+      rangeEndUtc: rangeEndUtc,
+      limit: limit,
     );
+    await for (final _ in _changesController.stream) {
+      yield _tutorBookingsSnapshot(
+        tutorId,
+        rangeStartUtc: rangeStartUtc,
+        rangeEndUtc: rangeEndUtc,
+        limit: limit,
+      );
+    }
+  }
+
+  List<Booking> _tutorBookingsSnapshot(
+    String tutorId, {
+    DateTime? rangeStartUtc,
+    DateTime? rangeEndUtc,
+    int? limit,
+  }) {
+    final trimmedId = tutorId.trim();
+    if (trimmedId.isEmpty) {
+      return const <Booking>[];
+    }
+    final filtered = _bookings.values.where((booking) {
+      if (booking.tutorId != trimmedId) return false;
+      final startUtc = booking.startAt.toUtc();
+      if (rangeStartUtc != null && startUtc.isBefore(rangeStartUtc.toUtc())) {
+        return false;
+      }
+      if (rangeEndUtc != null && !startUtc.isBefore(rangeEndUtc.toUtc())) {
+        return false;
+      }
+      return true;
+    }).toList()..sort((a, b) => a.startAt.toUtc().compareTo(b.startAt.toUtc()));
+    if (limit != null && limit > 0 && filtered.length > limit) {
+      return List.unmodifiable(filtered.take(limit));
+    }
+    return List.unmodifiable(filtered);
   }
 
   @override

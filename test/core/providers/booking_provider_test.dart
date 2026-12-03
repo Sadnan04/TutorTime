@@ -206,5 +206,88 @@ void main() {
       expect(provider.isStudentBookingsLoading, isFalse);
       expect(provider.studentBookingLimit, BookingProvider.defaultPageSize);
     });
+
+    test('watches tutor bookings in range, resolves student names with Unknown user fallback, and resets cleanly', () async {
+      await providerTestSetup;
+
+      final lookupProvider = BookingProvider(
+        bookingRepository: bookingRepository,
+        bookingService: BookingService(
+          bookingRepository: bookingRepository,
+          availabilityRepository: InMemoryAvailabilityRepository(),
+          tutorRepository: InMemoryTutorRepository(),
+          tutorNames: const {'tutor-1': 'Tutor One'},
+        ),
+        studentNameLookup: (ids) async => {
+          for (final id in ids)
+            id: id == 'student-1' ? 'Amina Rahman' : 'Unknown user',
+        },
+      );
+      addTearDown(lookupProvider.dispose);
+
+      final inDay = Booking(
+        id: 't-day',
+        studentId: 'student-1',
+        tutorId: 'tutor-1',
+        subject: 'Math',
+        startAt: DateTime.utc(2026, 12, 4, 10),
+        endAt: DateTime.utc(2026, 12, 4, 11),
+        sessionMinutes: 60,
+        tutorNameSnapshot: 'Tutor One',
+        hourlyRateSnapshot: 800,
+        currencySnapshot: 'BDT',
+        status: BookingStatus.upcoming,
+        note: 'Focus on derivatives',
+      );
+      final missingStudent = Booking(
+        id: 't-missing-student',
+        studentId: 'student-404',
+        tutorId: 'tutor-1',
+        subject: 'Calculus',
+        startAt: DateTime.utc(2026, 12, 4, 12),
+        endAt: DateTime.utc(2026, 12, 4, 13),
+        sessionMinutes: 60,
+        tutorNameSnapshot: 'Tutor One',
+        hourlyRateSnapshot: 800,
+        currencySnapshot: 'BDT',
+        status: BookingStatus.upcoming,
+      );
+      final otherTutor = Booking(
+        id: 't-other-tutor',
+        studentId: 'student-1',
+        tutorId: 'tutor-2',
+        subject: 'History',
+        startAt: DateTime.utc(2026, 12, 4, 10),
+        endAt: DateTime.utc(2026, 12, 4, 11),
+        sessionMinutes: 60,
+        tutorNameSnapshot: 'Tutor Two',
+        hourlyRateSnapshot: 800,
+        currencySnapshot: 'BDT',
+        status: BookingStatus.upcoming,
+      );
+
+      await bookingRepository.saveChanges(
+        bookings: [inDay, missingStudent, otherTutor],
+        events: const [],
+      );
+
+      lookupProvider.watchTutorBookings(
+        'tutor-1',
+        rangeStart: DateTime.utc(2026, 12, 4),
+        rangeEnd: DateTime.utc(2026, 12, 5),
+      );
+      await Future<void>.delayed(Duration.zero);
+
+      expect(lookupProvider.tutorBookings.map((b) => b.id), [
+        't-day',
+        't-missing-student',
+      ]);
+      expect(lookupProvider.studentDisplayName('student-1'), 'Amina Rahman');
+      expect(lookupProvider.studentDisplayName('student-404'), 'Unknown user');
+
+      lookupProvider.reset();
+      expect(lookupProvider.tutorBookings, isEmpty);
+      expect(lookupProvider.studentDisplayName('student-1'), 'Unknown user');
+    });
   });
 }

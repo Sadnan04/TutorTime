@@ -188,6 +188,7 @@ class BookingService {
         throw StateError('Tutor name is unavailable.');
       }
 
+      final trimmedNote = note?.trim();
       final booking = Booking(
         id: id,
         studentId: studentId,
@@ -200,6 +201,7 @@ class BookingService {
         hourlyRateSnapshot: profile.hourlyRate,
         currencySnapshot: profile.currency,
         status: BookingStatus.upcoming,
+        note: trimmedNote == null || trimmedNote.isEmpty ? null : trimmedNote,
       );
 
       await _bookings.saveChanges(

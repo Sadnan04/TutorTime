@@ -78,6 +78,8 @@ class _FakeQuery extends Fake implements Query<Map<String, dynamic>> {
     this.equalsField,
     this.equalsValue,
     this.limitCount,
+    this.orderByField,
+    this.descending = false,
   });
 
   final _InMemoryFirestore _store;
@@ -85,6 +87,21 @@ class _FakeQuery extends Fake implements Query<Map<String, dynamic>> {
   final String? equalsField;
   final Object? equalsValue;
   final int? limitCount;
+  final String? orderByField;
+  final bool descending;
+
+  @override
+  Query<Map<String, dynamic>> orderBy(Object field, {bool descending = false}) {
+    return _FakeQuery(
+      _store,
+      _path,
+      equalsField: equalsField,
+      equalsValue: equalsValue,
+      limitCount: limitCount,
+      orderByField: field is String ? field : null,
+      descending: descending,
+    );
+  }
 
   @override
   Query<Map<String, dynamic>> limit(int limit) {
@@ -94,15 +111,30 @@ class _FakeQuery extends Fake implements Query<Map<String, dynamic>> {
       equalsField: equalsField,
       equalsValue: equalsValue,
       limitCount: limit,
+      orderByField: orderByField,
+      descending: descending,
     );
   }
 
   @override
   Future<QuerySnapshot<Map<String, dynamic>>> get([GetOptions? options]) async {
-    final entries = _store.collectionData(_path).entries.where((entry) {
+    var entries = _store.collectionData(_path).entries.where((entry) {
       if (equalsField == null) return true;
       return entry.value[equalsField] == equalsValue;
-    });
+    }).toList();
+    if (orderByField != null) {
+      entries.sort((a, b) {
+        final av = a.value[orderByField!];
+        final bv = b.value[orderByField!];
+        if (av is Timestamp && bv is Timestamp) {
+          return av.compareTo(bv);
+        }
+        return '$av'.compareTo('$bv');
+      });
+      if (descending) {
+        entries = entries.reversed.toList();
+      }
+    }
     final bounded = limitCount != null ? entries.take(limitCount!) : entries;
     final docs = bounded
         .map(

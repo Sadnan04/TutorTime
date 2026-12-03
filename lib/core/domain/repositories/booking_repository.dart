@@ -15,6 +15,13 @@ abstract interface class BookingRepository {
 
   Future<List<Booking>> getBookingsForTutor(String tutorId);
 
+  Stream<List<Booking>> watchBookingsForTutor(
+    String tutorId, {
+    DateTime? rangeStartUtc,
+    DateTime? rangeEndUtc,
+    int limit = 30,
+  });
+
   Future<List<BookingEvent>> getBookingEvents(String bookingId);
 
   Future<void> saveChanges({

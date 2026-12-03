@@ -1,4 +1,4 @@
-﻿import 'package:flutter/foundation.dart';
+import 'package:flutter/foundation.dart';
 
 import 'booking_status.dart';
 
@@ -16,6 +16,7 @@ class Booking {
     required this.hourlyRateSnapshot,
     required this.currencySnapshot,
     required this.status,
+    this.note,
   });
 
   final String id;
@@ -29,8 +30,9 @@ class Booking {
   final double hourlyRateSnapshot;
   final String currencySnapshot;
   final BookingStatus status;
+  final String? note;
 
-  Booking copyWith({BookingStatus? status}) {
+  Booking copyWith({BookingStatus? status, String? note}) {
     return Booking(
       id: id,
       studentId: studentId,
@@ -43,6 +45,7 @@ class Booking {
       hourlyRateSnapshot: hourlyRateSnapshot,
       currencySnapshot: currencySnapshot,
       status: status ?? this.status,
+      note: note ?? this.note,
     );
   }
 }

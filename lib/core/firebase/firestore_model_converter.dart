@@ -207,6 +207,7 @@ class FirestoreModelConverter {
     }
     final currencySnapshot = _requireNonEmptyString(data, 'currencySnapshot');
     final status = _requireNonEmptyString(data, 'status');
+    final note = _nullableString(data, 'note');
 
     return BookingMapper.fromMap({
       'id': id,
@@ -220,6 +221,7 @@ class FirestoreModelConverter {
       'hourlyRateSnapshot': hourlyRateSnapshot,
       'currencySnapshot': currencySnapshot,
       'status': status,
+      'note': note,
     });
   }
 

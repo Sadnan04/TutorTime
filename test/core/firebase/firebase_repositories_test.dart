@@ -173,11 +173,19 @@ class _FakeCollectionReference extends Fake
     Iterable<Object?>? whereNotIn,
     bool? isNull,
   }) {
-    return _FakeQuery(
-      _store,
-      _path,
-      equalsField: field is String ? field : field.toString(),
-      equalsValue: isEqualTo,
+    return _FakeQuery(_store, _path).where(
+      field,
+      isEqualTo: isEqualTo,
+      isNotEqualTo: isNotEqualTo,
+      isLessThan: isLessThan,
+      isLessThanOrEqualTo: isLessThanOrEqualTo,
+      isGreaterThan: isGreaterThan,
+      isGreaterThanOrEqualTo: isGreaterThanOrEqualTo,
+      arrayContains: arrayContains,
+      arrayContainsAny: arrayContainsAny,
+      whereIn: whereIn,
+      whereNotIn: whereNotIn,
+      isNull: isNull,
     );
   }
 
@@ -215,8 +223,7 @@ class _FakeQuery extends Fake implements Query<Map<String, dynamic>> {
   _FakeQuery(
     this._store,
     this._path, {
-    this.equalsField,
-    this.equalsValue,
+    this.filters = const [],
     this.limitCount,
     this.orderByField,
     this.orderByDocumentId = false,
@@ -226,8 +233,7 @@ class _FakeQuery extends Fake implements Query<Map<String, dynamic>> {
 
   final _InMemoryFirestore _store;
   final String _path;
-  final String? equalsField;
-  final Object? equalsValue;
+  final List<bool Function(String docId, Map<String, dynamic> data)> filters;
   final int? limitCount;
   final String? orderByField;
   final bool orderByDocumentId;
@@ -235,12 +241,78 @@ class _FakeQuery extends Fake implements Query<Map<String, dynamic>> {
   final String? startAfterDocId;
 
   @override
+  Query<Map<String, dynamic>> where(
+    Object field, {
+    Object? isEqualTo,
+    Object? isNotEqualTo,
+    Object? isLessThan,
+    Object? isLessThanOrEqualTo,
+    Object? isGreaterThan,
+    Object? isGreaterThanOrEqualTo,
+    Object? arrayContains,
+    Iterable<Object?>? arrayContainsAny,
+    Iterable<Object?>? whereIn,
+    Iterable<Object?>? whereNotIn,
+    bool? isNull,
+  }) {
+    final addedFilters = <bool Function(String, Map<String, dynamic>)>[
+      ...filters,
+    ];
+    final isDocId = field == FieldPath.documentId;
+    final fieldName = field is String ? field : field.toString();
+
+    int compareValues(Object? a, Object? b) {
+      if (a is Timestamp && b is Timestamp) {
+        return a.compareTo(b);
+      }
+      return Comparable.compare(
+        a as Comparable<Object?>,
+        b as Comparable<Object?>,
+      );
+    }
+
+    if (isEqualTo != null) {
+      addedFilters.add(
+        (id, data) => (isDocId ? id : data[fieldName]) == isEqualTo,
+      );
+    }
+    if (whereIn != null) {
+      final allowed = whereIn.toSet();
+      addedFilters.add(
+        (id, data) => allowed.contains(isDocId ? id : data[fieldName]),
+      );
+    }
+    if (isGreaterThanOrEqualTo != null) {
+      addedFilters.add((id, data) {
+        final v = data[fieldName];
+        return v != null && compareValues(v, isGreaterThanOrEqualTo) >= 0;
+      });
+    }
+    if (isLessThan != null) {
+      addedFilters.add((id, data) {
+        final v = data[fieldName];
+        return v != null && compareValues(v, isLessThan) < 0;
+      });
+    }
+
+    return _FakeQuery(
+      _store,
+      _path,
+      filters: addedFilters,
+      limitCount: limitCount,
+      orderByField: orderByField,
+      orderByDocumentId: orderByDocumentId,
+      descending: descending,
+      startAfterDocId: startAfterDocId,
+    );
+  }
+
+  @override
   Query<Map<String, dynamic>> orderBy(Object field, {bool descending = false}) {
     return _FakeQuery(
       _store,
       _path,
-      equalsField: equalsField,
-      equalsValue: equalsValue,
+      filters: filters,
       limitCount: limitCount,
       orderByField: field is String ? field : null,
       orderByDocumentId: field == FieldPath.documentId,
@@ -255,8 +327,7 @@ class _FakeQuery extends Fake implements Query<Map<String, dynamic>> {
     return _FakeQuery(
       _store,
       _path,
-      equalsField: equalsField,
-      equalsValue: equalsValue,
+      filters: filters,
       limitCount: limitCount,
       orderByField: orderByField,
       orderByDocumentId: orderByDocumentId,
@@ -270,8 +341,7 @@ class _FakeQuery extends Fake implements Query<Map<String, dynamic>> {
     return _FakeQuery(
       _store,
       _path,
-      equalsField: equalsField,
-      equalsValue: equalsValue,
+      filters: filters,
       limitCount: limit,
       orderByField: orderByField,
       orderByDocumentId: orderByDocumentId,
@@ -320,8 +390,7 @@ class _FakeQuery extends Fake implements Query<Map<String, dynamic>> {
 
   _FakeQuerySnapshot _evaluateSnapshot() {
     var entries = _store.collectionData(_path).entries.where((entry) {
-      if (equalsField == null) return true;
-      return entry.value[equalsField] == equalsValue;
+      return filters.every((filter) => filter(entry.key, entry.value));
     }).toList();
     if (orderByDocumentId) {
       entries.sort((a, b) => a.key.compareTo(b.key));
@@ -998,6 +1067,89 @@ void main() {
           ),
         ),
       );
+    });
+
+    test('streams range-bounded tutor bookings and resolves student user names with Unknown user fallback', () async {
+      await firestore
+          .collection(FirestoreCollections.users)
+          .doc('student-1')
+          .set({'id': 'student-1', 'name': 'Amina Rahman', 'role': 'student'});
+      await firestore
+          .collection(FirestoreCollections.users)
+          .doc('student-blank')
+          .set({'id': 'student-blank', 'name': '   ', 'role': 'student'});
+
+      final inRangeFirst = Booking(
+        id: 't-in-1',
+        studentId: 'student-1',
+        tutorId: 'tutor-1',
+        subject: 'Flutter',
+        startAt: DateTime.utc(2027, 1, 5, 9),
+        endAt: DateTime.utc(2027, 1, 5, 10),
+        sessionMinutes: 60,
+        tutorNameSnapshot: 'Dr. Tutor',
+        hourlyRateSnapshot: 800,
+        currencySnapshot: 'BDT',
+        status: BookingStatus.upcoming,
+        note: 'Need help with Provider',
+      );
+      final outOfRangeBooking = Booking(
+        id: 't-out',
+        studentId: 'student-1',
+        tutorId: 'tutor-1',
+        subject: 'Math',
+        startAt: DateTime.utc(2027, 1, 15, 9),
+        endAt: DateTime.utc(2027, 1, 15, 10),
+        sessionMinutes: 60,
+        tutorNameSnapshot: 'Dr. Tutor',
+        hourlyRateSnapshot: 800,
+        currencySnapshot: 'BDT',
+        status: BookingStatus.upcoming,
+      );
+      final otherTutorBooking = Booking(
+        id: 't-other-tutor',
+        studentId: 'student-1',
+        tutorId: 'tutor-2',
+        subject: 'Physics',
+        startAt: DateTime.utc(2027, 1, 5, 11),
+        endAt: DateTime.utc(2027, 1, 5, 12),
+        sessionMinutes: 60,
+        tutorNameSnapshot: 'Other Tutor',
+        hourlyRateSnapshot: 800,
+        currencySnapshot: 'BDT',
+        status: BookingStatus.upcoming,
+      );
+
+      await repository.saveChanges(
+        bookings: [inRangeFirst, outOfRangeBooking, otherTutorBooking],
+        events: const [],
+      );
+
+      final names = await repository.getUserNamesByIds([
+        'student-1',
+        'student-blank',
+        'student-missing',
+      ]);
+      expect(names, {
+        'student-1': 'Amina Rahman',
+        'student-blank': 'Unknown user',
+        'student-missing': 'Unknown user',
+      });
+
+      final emitted = <List<Booking>>[];
+      final sub = repository
+          .watchBookingsForTutor(
+            'tutor-1',
+            rangeStartUtc: DateTime.utc(2027, 1, 5),
+            rangeEndUtc: DateTime.utc(2027, 1, 6),
+          )
+          .listen(emitted.add);
+
+      await Future<void>.delayed(Duration.zero);
+      expect(emitted.last.map((b) => b.id), ['t-in-1']);
+      expect(emitted.last.single.note, 'Need help with Provider');
+
+      await sub.cancel();
     });
   });
 }

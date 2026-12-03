@@ -179,9 +179,19 @@ class AppDependencies {
       clock: bookingClock,
     );
 
+    final bookingRepo = repositories.booking;
+    final initialUserNames = {
+      for (final user in discoveryUsers) user.id: user.name,
+    };
+
     final bookingProvider = BookingProvider(
       bookingService: bookingService,
-      bookingRepository: repositories.booking,
+      bookingRepository: bookingRepo,
+      clock: bookingClock,
+      studentNameLookup: bookingRepo is FirebaseBookingRepository
+          ? bookingRepo.getUserNamesByIds
+          : null,
+      initialStudentNames: initialUserNames,
     );
 
     authProvider.onSignedOut = () {

@@ -8,20 +8,29 @@ import '../domain/booking_event.dart';
 import '../domain/booking_status.dart';
 import '../domain/repositories/booking_repository.dart';
 
+typedef StudentNameLookup = Future<Map<String, String>> Function(
+  Iterable<String> studentIds,
+);
+
 class BookingProvider extends ChangeNotifier {
   BookingProvider({
     required BookingService bookingService,
     required BookingRepository bookingRepository,
     DateTime Function()? clock,
+    this.studentNameLookup,
+    Map<String, String> initialStudentNames = const {},
   }) : _service = bookingService,
        _repository = bookingRepository,
-       _clock = clock ?? DateTime.now;
+       _clock = clock ?? DateTime.now,
+       _initialStudentNames = Map.unmodifiable(initialStudentNames);
 
   static const int defaultPageSize = 30;
 
   final BookingService _service;
   final BookingRepository _repository;
   final DateTime Function() _clock;
+  final StudentNameLookup? studentNameLookup;
+  final Map<String, String> _initialStudentNames;
 
   bool isLoading = false;
   String? errorMessage;
@@ -35,6 +44,19 @@ class BookingProvider extends ChangeNotifier {
   String? _studentBookingsError;
   bool _isStudentBookingsOffline = false;
 
+  StreamSubscription<List<Booking>>? _tutorBookingsSubscription;
+  String? _watchedTutorId;
+  DateTime? _tutorRangeStartUtc;
+  DateTime? _tutorRangeEndUtc;
+  int _tutorBookingLimit = defaultPageSize;
+  List<Booking> _tutorBookings = const [];
+  bool _isTutorBookingsLoading = false;
+  bool _isLoadingMoreTutorBookings = false;
+  String? _tutorBookingsError;
+  bool _isTutorBookingsOffline = false;
+  final Map<String, String> _resolvedStudentNames = {};
+  bool _isDisposed = false;
+
   List<Booking> get studentBookings => _studentBookings;
   bool get isStudentBookingsLoading => _isStudentBookingsLoading;
   bool get isLoadingMoreStudentBookings => _isLoadingMoreStudentBookings;
@@ -43,6 +65,32 @@ class BookingProvider extends ChangeNotifier {
   int get studentBookingLimit => _studentBookingLimit;
   bool get hasMoreStudentBookings =>
       _studentBookings.length >= _studentBookingLimit;
+
+  List<Booking> get tutorBookings => _tutorBookings;
+  bool get isTutorBookingsLoading => _isTutorBookingsLoading;
+  bool get isLoadingMoreTutorBookings => _isLoadingMoreTutorBookings;
+  String? get tutorBookingsError => _tutorBookingsError;
+  bool get isTutorBookingsOffline => _isTutorBookingsOffline;
+  int get tutorBookingLimit => _tutorBookingLimit;
+  bool get hasMoreTutorBookings => _tutorBookings.length >= _tutorBookingLimit;
+
+  /// Returns the display name for [studentId], defaulting missing records to
+  /// `'Unknown user'`.
+  String studentDisplayName(String studentId) {
+    final trimmed = studentId.trim();
+    if (trimmed.isEmpty) {
+      return 'Unknown user';
+    }
+    final resolved = _resolvedStudentNames[trimmed]?.trim();
+    if (resolved != null && resolved.isNotEmpty) {
+      return resolved;
+    }
+    final initial = _initialStudentNames[trimmed]?.trim();
+    if (initial != null && initial.isNotEmpty) {
+      return initial;
+    }
+    return 'Unknown user';
+  }
 
   List<Booking> get upcomingStudentBookings =>
       partitionStudentBookings(_studentBookings, now: _clock()).upcoming;
@@ -144,21 +192,174 @@ class BookingProvider extends ChangeNotifier {
           },
           onError: (Object error) {
             if (_watchedStudentId != studentId) return;
-            final formatted = error.toString().replaceFirst('Bad state: ', '');
-            final lower = formatted.toLowerCase();
-            _isStudentBookingsOffline =
-                lower.contains('offline') ||
-                lower.contains('network') ||
-                lower.contains('unavailable') ||
-                lower.contains('socket');
-            _studentBookingsError = _isStudentBookingsOffline
-                ? 'You are currently offline. Check your connection and try again.'
-                : formatted;
+            final classified = _classifyStreamError(error);
+            _isStudentBookingsOffline = classified.isOffline;
+            _studentBookingsError = classified.message;
             _isStudentBookingsLoading = false;
             _isLoadingMoreStudentBookings = false;
             notifyListeners();
           },
         );
+  }
+
+  void watchTutorBookings(
+    String tutorId, {
+    required DateTime rangeStart,
+    required DateTime rangeEnd,
+  }) {
+    final trimmedId = tutorId.trim();
+    if (trimmedId.isEmpty) {
+      _clearTutorStreamState();
+      notifyListeners();
+      return;
+    }
+
+    final startUtc = rangeStart.toUtc();
+    final endUtc = rangeEnd.toUtc();
+    if (_watchedTutorId != trimmedId ||
+        _tutorRangeStartUtc != startUtc ||
+        _tutorRangeEndUtc != endUtc) {
+      _watchedTutorId = trimmedId;
+      _tutorRangeStartUtc = startUtc;
+      _tutorRangeEndUtc = endUtc;
+      _tutorBookingLimit = defaultPageSize;
+      _tutorBookings = const [];
+    }
+
+    _subscribeTutorBookings(trimmedId, resetLoading: true);
+  }
+
+  Future<void> loadMoreTutorBookings() async {
+    final tutorId = _watchedTutorId;
+    if (tutorId == null ||
+        _isLoadingMoreTutorBookings ||
+        !hasMoreTutorBookings) {
+      return;
+    }
+
+    _tutorBookingLimit += defaultPageSize;
+    _isLoadingMoreTutorBookings = true;
+    notifyListeners();
+    _subscribeTutorBookings(tutorId, resetLoading: false);
+  }
+
+  void retryTutorBookings() {
+    final tutorId = _watchedTutorId;
+    if (tutorId == null || tutorId.isEmpty) {
+      return;
+    }
+    _subscribeTutorBookings(tutorId, resetLoading: true);
+  }
+
+  void _subscribeTutorBookings(String tutorId, {required bool resetLoading}) {
+    final rangeStartUtc = _tutorRangeStartUtc;
+    final rangeEndUtc = _tutorRangeEndUtc;
+    unawaited(_tutorBookingsSubscription?.cancel());
+    if (resetLoading) {
+      _isTutorBookingsLoading = true;
+    }
+    _tutorBookingsError = null;
+    _isTutorBookingsOffline = false;
+    notifyListeners();
+
+    _tutorBookingsSubscription = _repository
+        .watchBookingsForTutor(
+          tutorId,
+          rangeStartUtc: rangeStartUtc,
+          rangeEndUtc: rangeEndUtc,
+          limit: _tutorBookingLimit,
+        )
+        .listen(
+          (bookings) {
+            if (_watchedTutorId != tutorId ||
+                _tutorRangeStartUtc != rangeStartUtc ||
+                _tutorRangeEndUtc != rangeEndUtc) {
+              return;
+            }
+            _tutorBookings = List<Booking>.unmodifiable(
+              bookings.where((booking) {
+                if (booking.tutorId != tutorId) return false;
+                final start = booking.startAt.toUtc();
+                if (rangeStartUtc != null && start.isBefore(rangeStartUtc)) {
+                  return false;
+                }
+                if (rangeEndUtc != null && !start.isBefore(rangeEndUtc)) {
+                  return false;
+                }
+                return true;
+              }),
+            );
+            _isTutorBookingsLoading = false;
+            _isLoadingMoreTutorBookings = false;
+            _tutorBookingsError = null;
+            _isTutorBookingsOffline = false;
+            notifyListeners();
+            unawaited(_resolveMissingStudentNames(_tutorBookings));
+          },
+          onError: (Object error) {
+            if (_watchedTutorId != tutorId) return;
+            final classified = _classifyStreamError(error);
+            _isTutorBookingsOffline = classified.isOffline;
+            _tutorBookingsError = classified.message;
+            _isTutorBookingsLoading = false;
+            _isLoadingMoreTutorBookings = false;
+            notifyListeners();
+          },
+        );
+  }
+
+  Future<void> _resolveMissingStudentNames(List<Booking> bookings) async {
+    final lookup = studentNameLookup;
+    if (lookup == null || bookings.isEmpty || _isDisposed) {
+      return;
+    }
+    final missingIds = bookings
+        .map((booking) => booking.studentId.trim())
+        .where(
+          (id) =>
+              id.isNotEmpty &&
+              !_resolvedStudentNames.containsKey(id) &&
+              !_initialStudentNames.containsKey(id),
+        )
+        .toSet();
+    if (missingIds.isEmpty) {
+      return;
+    }
+
+    try {
+      final fetched = await lookup(missingIds);
+      if (_isDisposed) return;
+      var changed = false;
+      for (final id in missingIds) {
+        final raw = fetched[id]?.trim();
+        final resolved = (raw == null || raw.isEmpty) ? 'Unknown user' : raw;
+        if (_resolvedStudentNames[id] != resolved) {
+          _resolvedStudentNames[id] = resolved;
+          changed = true;
+        }
+      }
+      if (changed) {
+        notifyListeners();
+      }
+    } catch (_) {
+      // Missing/failed lookup safely falls back to 'Unknown user'.
+    }
+  }
+
+  static ({bool isOffline, String message}) _classifyStreamError(Object error) {
+    final formatted = error.toString().replaceFirst('Bad state: ', '');
+    final lower = formatted.toLowerCase();
+    final isOffline =
+        lower.contains('offline') ||
+        lower.contains('network') ||
+        lower.contains('unavailable') ||
+        lower.contains('socket');
+    return (
+      isOffline: isOffline,
+      message: isOffline
+          ? 'You are currently offline. Check your connection and try again.'
+          : formatted,
+    );
   }
 
   void _clearStudentStreamState() {
@@ -173,17 +374,36 @@ class BookingProvider extends ChangeNotifier {
     _isStudentBookingsOffline = false;
   }
 
+  void _clearTutorStreamState() {
+    unawaited(_tutorBookingsSubscription?.cancel());
+    _tutorBookingsSubscription = null;
+    _watchedTutorId = null;
+    _tutorRangeStartUtc = null;
+    _tutorRangeEndUtc = null;
+    _tutorBookingLimit = defaultPageSize;
+    _tutorBookings = const [];
+    _isTutorBookingsLoading = false;
+    _isLoadingMoreTutorBookings = false;
+    _tutorBookingsError = null;
+    _isTutorBookingsOffline = false;
+    _resolvedStudentNames.clear();
+  }
+
   void reset() {
     isLoading = false;
     errorMessage = null;
     _clearStudentStreamState();
+    _clearTutorStreamState();
     notifyListeners();
   }
 
   @override
   void dispose() {
+    _isDisposed = true;
     unawaited(_studentBookingsSubscription?.cancel());
     _studentBookingsSubscription = null;
+    unawaited(_tutorBookingsSubscription?.cancel());
+    _tutorBookingsSubscription = null;
     super.dispose();
   }
 
