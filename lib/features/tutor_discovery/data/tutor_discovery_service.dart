@@ -1,5 +1,7 @@
 import '../../../core/domain/app_user.dart';
+import '../../../core/domain/booking.dart';
 import '../../../core/domain/repositories/availability_repository.dart';
+import '../../../core/domain/repositories/booking_repository.dart';
 import '../../../core/domain/repositories/tutor_repository.dart';
 import '../../../core/domain/time_off.dart';
 import '../../../core/domain/tutor_profile.dart';
@@ -31,6 +33,7 @@ class TutorDiscoveryService {
     List<AppUser> users = const [],
     this._userLookup,
     this._availabilityRepository,
+    this._bookingRepository,
     SlotGenerationService? slotGenerationService,
     DateTime Function()? clock,
   }) : _users = List.unmodifiable(users),
@@ -42,6 +45,7 @@ class TutorDiscoveryService {
   final List<AppUser> _users;
   final TutorUserLookup? _userLookup;
   final AvailabilityRepository? _availabilityRepository;
+  final BookingRepository? _bookingRepository;
   final SlotGenerationService _slotGenerationService;
   final DateTime Function() _clock;
 
@@ -238,6 +242,9 @@ class TutorDiscoveryService {
           profile.userId,
         );
         final timeOffs = await availabilityRepo.getTimeOffs(profile.userId);
+        final bookings = _bookingRepository != null
+            ? await _bookingRepository.getBookingsForTutor(profile.userId)
+            : const <Booking>[];
 
         final slots = _slotGenerationService.generateSlots(
           tutorId: profile.userId,
@@ -246,6 +253,7 @@ class TutorDiscoveryService {
           sessionMinutes: profile.sessionMinutes,
           now: now,
           days: 14,
+          activeBookings: bookings,
         );
 
         return MapEntry(profile.userId, slots.isNotEmpty);

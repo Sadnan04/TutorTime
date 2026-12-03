@@ -1,7 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tutortime/core/data/repositories/in_memory_availability_repository.dart';
+import 'package:tutortime/core/data/repositories/in_memory_booking_repository.dart';
 import 'package:tutortime/core/data/repositories/in_memory_tutor_repository.dart';
 import 'package:tutortime/core/domain/availability_interval.dart';
+import 'package:tutortime/core/domain/booking.dart';
+import 'package:tutortime/core/domain/booking_status.dart';
 import 'package:tutortime/core/domain/time_off.dart';
 import 'package:tutortime/core/domain/tutor_profile.dart';
 import 'package:tutortime/core/domain/weekly_availability.dart';
@@ -122,6 +125,66 @@ void main() {
       provider.clearError();
 
       expect(provider.errorMessage, isNull);
+    });
+
+    test('excludes active bookings and updates future slot durations without altering booked durations', () async {
+      final bookedSlot = Booking(
+        id: 'tutor-001_1',
+        studentId: 'student-001',
+        tutorId: tutorId,
+        subject: 'Flutter',
+        startAt: DateTime.utc(2026, 12, 2, 3),
+        endAt: DateTime.utc(2026, 12, 2, 4),
+        sessionMinutes: 60,
+        tutorNameSnapshot: 'Tutor',
+        hourlyRateSnapshot: 800,
+        currencySnapshot: 'BDT',
+        status: BookingStatus.upcoming,
+      );
+      final bookingRepository = InMemoryBookingRepository(
+        initialBookings: [bookedSlot],
+      );
+
+      final bookingAwareProvider = SlotProvider(
+        availabilityRepository: availabilityRepository,
+        tutorRepository: tutorRepository,
+        bookingRepository: bookingRepository,
+        slotGenerationService: SlotGenerationService(),
+      );
+      addTearDown(bookingAwareProvider.dispose);
+
+      await bookingAwareProvider.generateSlots(tutorId: tutorId, now: now);
+      expect(
+        bookingAwareProvider.slots.any(
+          (slot) => slot.startsAt == DateTime.utc(2026, 12, 2, 3),
+        ),
+        isFalse,
+      );
+
+      // Update tutor profile session duration from 60 to 30 minutes.
+      await tutorRepository.saveTutorProfile(
+        const TutorProfile(
+          userId: tutorId,
+          subjects: ['Flutter'],
+          biography: 'Experienced Flutter tutor.',
+          sessionMinutes: 30,
+          hourlyRate: 800,
+          currency: 'BDT',
+        ),
+      );
+
+      await bookingAwareProvider.generateSlots(tutorId: tutorId, now: now);
+      expect(
+        bookingAwareProvider.slots.every(
+          (slot) => slot.duration == const Duration(minutes: 30),
+        ),
+        isTrue,
+      );
+
+      // Existing booking duration remains 60 minutes.
+      final existing = await bookingRepository.getBookingById(bookedSlot.id);
+      expect(existing!.sessionMinutes, 60);
+      expect(existing.endAt.difference(existing.startAt).inMinutes, 60);
     });
   });
 }

@@ -129,4 +129,8 @@
   - Added unit and widget tests in `test/core/providers/availability_provider_test.dart` and `test/features/availability/presentation/availability_screen_test.dart`.
   - Verified `dart format`, `flutter analyze --no-pub` (0 issues), and `flutter test` (412 tests passed).
   - Remaining before closing `TUT-009`: live Firestore time-off smoke test and PR review/merge.
+- `TUT-010` (Integrate and validate the 14-day slot generation engine) implemented on `feature/TUT-010-slot-generation-integration`:
+  - Integrated active booking exclusion (`BookingStatus.upcoming`) into `SlotGenerationService.generateSlots`, `SlotProvider.generateSlots`, `TutorDiscoveryService`, and `AppDependencies.fromRepositories` while reusing the `TUT-031` slot engine, and fixed `SlotGenerationService` `startMinute >= 1440` normalization for `23:30–00:30` midnight-crossing intervals.
+  - Verified `dart format`, `flutter analyze --no-pub` (0 issues), and `flutter test` (416 tests passed, including `test/core/firebase/firebase_slot_integration_test.dart`).
+  - Remaining before closing `TUT-010`: live Firestore slot-generation smoke test and PR review/merge.
 - Continue using a separate feature branch and reviewed pull request for each implementation ticket.

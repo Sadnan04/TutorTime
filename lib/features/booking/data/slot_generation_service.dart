@@ -1,6 +1,8 @@
 import 'package:timezone/data/latest.dart' as timezone_data;
 import 'package:timezone/timezone.dart' as tz;
 
+import '../../../core/domain/booking.dart';
+import '../../../core/domain/booking_status.dart';
 import '../../../core/domain/time_off.dart';
 import '../../../core/domain/weekly_availability.dart';
 import '../domain/available_slot.dart';
@@ -17,6 +19,7 @@ class SlotGenerationService {
     required int sessionMinutes,
     required DateTime now,
     int days = 14,
+    List<Booking> activeBookings = const [],
   }) {
     if (sessionMinutes != 30 && sessionMinutes != 60) {
       throw ArgumentError('Session duration must be 30 or 60 minutes.');
@@ -45,6 +48,13 @@ class SlotGenerationService {
     final tutorTimeOffs = timeOffs
         .where((timeOff) => timeOff.tutorId == tutorId)
         .toList();
+    final tutorActiveBookings = activeBookings
+        .where(
+          (booking) =>
+              booking.tutorId == tutorId &&
+              booking.status == BookingStatus.upcoming,
+        )
+        .toList();
 
     final slots = <AvailableSlot>[];
 
@@ -68,22 +78,29 @@ class SlotGenerationService {
             startMinute <= lastStart;
             startMinute += sessionMinutes
           ) {
-            final startHour = startMinute ~/ 60;
-            final startRemainder = startMinute % 60;
+            final startDayOffset = startMinute ~/ (24 * 60);
+            final normalizedStartDate = DateTime(
+              date.year,
+              date.month,
+              date.day + startDayOffset,
+            );
+            final startRemainderTotal = startMinute % (24 * 60);
+            final startHour = startRemainderTotal ~/ 60;
+            final startRemainder = startRemainderTotal % 60;
 
             final localStart = tz.TZDateTime(
               location,
-              date.year,
-              date.month,
-              date.day,
+              normalizedStartDate.year,
+              normalizedStartDate.month,
+              normalizedStartDate.day,
               startHour,
               startRemainder,
             );
 
             // Skip local times that do not exist because of a DST jump.
-            if (localStart.year != date.year ||
-                localStart.month != date.month ||
-                localStart.day != date.day ||
+            if (localStart.year != normalizedStartDate.year ||
+                localStart.month != normalizedStartDate.month ||
+                localStart.day != normalizedStartDate.day ||
                 localStart.hour != startHour ||
                 localStart.minute != startRemainder) {
               continue;
@@ -121,6 +138,16 @@ class SlotGenerationService {
             });
 
             if (overlapsTimeOff) continue;
+
+            final overlapsActiveBooking = tutorActiveBookings.any((booking) {
+              final bookingStart = booking.startAt.toUtc();
+              final bookingEnd = booking.endAt.toUtc();
+
+              return startUtc.isBefore(bookingEnd) &&
+                  endUtc.isAfter(bookingStart);
+            });
+
+            if (overlapsActiveBooking) continue;
 
             slots.add(
               AvailableSlot(

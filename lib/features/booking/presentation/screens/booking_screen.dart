@@ -48,11 +48,8 @@ class _BookingScreenState extends State<BookingScreen> {
   }
 
   Future<void> _loadSlots() async {
-    await SlotScope.of(context).generateSlots(
-      tutorId: widget.tutor.id,
-      now: DateTime.now(),
-      days: 14,
-    );
+    await SlotScope.of(context)
+        .generateSlots(tutorId: widget.tutor.id, now: DateTime.now(), days: 14);
   }
 
   @override
@@ -64,15 +61,14 @@ class _BookingScreenState extends State<BookingScreen> {
   List<BookingSlot> get _slots {
     final now = DateTime.now().toUtc();
     return SlotScope.maybeOf(context)?.slots
-            .where((slot) =>
-                DateUtils.isSameDay(slot.startsAt.toLocal(), _selectedDate) &&
-                !slot.startsAt.toUtc().isBefore(
-                  now.add(const Duration(hours: 1)),
-                ))
-            .map((slot) => BookingSlot(
-                  id: slot.id,
-                  startsAt: slot.startsAt,
-                ))
+            .where(
+              (slot) =>
+                  DateUtils.isSameDay(slot.startsAt.toLocal(), _selectedDate) &&
+                  !slot.startsAt.toUtc().isBefore(
+                    now.add(const Duration(hours: 1)),
+                  ),
+            )
+            .map((slot) => BookingSlot(id: slot.id, startsAt: slot.startsAt))
             .toList() ??
         const [];
   }
@@ -96,23 +92,17 @@ class _BookingScreenState extends State<BookingScreen> {
                   children: [
                     CircleAvatar(
                       backgroundColor: colors.secondaryContainer,
-                      child: Text(
-                        widget.tutor.name
-                            .trim()
-                            .split(RegExp(r'\s+'))
-                            .map((part) => part[0])
-                            .take(2)
-                            .join()
-                            .toUpperCase(),
-                      ),
+                      child: Text(widget.tutor.initials),
                     ),
                     const SizedBox(width: AppSpacing.md),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(widget.tutor.name,
-                              style: theme.textTheme.titleMedium),
+                          Text(
+                            widget.tutor.name,
+                            style: theme.textTheme.titleMedium,
+                          ),
                           Text(widget.tutor.subjects.join(' • ')),
                           Text(
                             '${widget.tutor.sessionMinutes}-minute session',
@@ -145,11 +135,21 @@ class _BookingScreenState extends State<BookingScreen> {
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text(const [
-                              'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'
-                            ][date.weekday - 1]),
-                            Text('${date.day}',
-                                style: theme.textTheme.titleMedium),
+                            Text(
+                              const [
+                                'Mon',
+                                'Tue',
+                                'Wed',
+                                'Thu',
+                                'Fri',
+                                'Sat',
+                                'Sun',
+                              ][date.weekday - 1],
+                            ),
+                            Text(
+                              '${date.day}',
+                              style: theme.textTheme.titleMedium,
+                            ),
                             Text(
                               MaterialLocalizations.of(context)
                                   .formatMonthYear(date)
@@ -209,8 +209,10 @@ class _BookingScreenState extends State<BookingScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Session information',
-                        style: theme.textTheme.titleMedium),
+                    Text(
+                      'Session information',
+                      style: theme.textTheme.titleMedium,
+                    ),
                     const SizedBox(height: AppSpacing.sm),
                     _InfoRow(
                       label: 'Duration',

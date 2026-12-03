@@ -149,6 +149,7 @@ class AppDependencies {
             ? tutorRepository.getTutorUsersByIds
             : null,
         availabilityRepository: repositories.availability,
+        bookingRepository: repositories.booking,
         slotGenerationService: slots,
       ),
     );
@@ -161,6 +162,7 @@ class AppDependencies {
     final slotProvider = SlotProvider(
       availabilityRepository: repositories.availability,
       tutorRepository: repositories.tutor,
+      bookingRepository: repositories.booking,
       slotGenerationService: slots,
     );
 

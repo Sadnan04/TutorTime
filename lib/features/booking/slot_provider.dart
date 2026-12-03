@@ -1,9 +1,11 @@
 import 'package:flutter/foundation.dart';
 
+import '../../core/domain/booking.dart';
 import '../../core/domain/repositories/availability_repository.dart';
+import '../../core/domain/repositories/booking_repository.dart';
 import '../../core/domain/repositories/tutor_repository.dart';
-import '../../core/domain/weekly_availability.dart';
 import '../../core/domain/time_off.dart';
+import '../../core/domain/weekly_availability.dart';
 import 'data/slot_generation_service.dart';
 import 'domain/available_slot.dart';
 
@@ -12,11 +14,13 @@ class SlotProvider extends ChangeNotifier {
     required this._availabilityRepository,
     required this._tutorRepository,
     required this._slotGenerationService,
+    this._bookingRepository,
   });
 
   final AvailabilityRepository _availabilityRepository;
   final TutorRepository _tutorRepository;
   final SlotGenerationService _slotGenerationService;
+  final BookingRepository? _bookingRepository;
 
   List<AvailableSlot> _slots = const [];
   bool _isLoading = false;
@@ -48,6 +52,10 @@ class SlotProvider extends ChangeNotifier {
         throw StateError('Tutor profile not found.');
       }
 
+      final activeBookings = _bookingRepository != null
+          ? await _bookingRepository.getBookingsForTutor(tutorId)
+          : const <Booking>[];
+
       _slots = _slotGenerationService.generateSlots(
         tutorId: tutorId,
         weeklyAvailability: weeklyAvailability,
@@ -55,6 +63,7 @@ class SlotProvider extends ChangeNotifier {
         sessionMinutes: tutorProfile.sessionMinutes,
         now: now,
         days: days,
+        activeBookings: activeBookings,
       );
     } catch (error) {
       _slots = const [];
