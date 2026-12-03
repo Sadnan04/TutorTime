@@ -6,10 +6,14 @@ import 'package:tutortime/core/data/repositories/in_memory_availability_reposito
 import 'package:tutortime/core/data/repositories/in_memory_booking_repository.dart';
 import 'package:tutortime/core/data/repositories/in_memory_tutor_repository.dart';
 import 'package:tutortime/core/data/seed_data.dart';
+import 'package:tutortime/core/domain/availability_interval.dart';
 import 'package:tutortime/core/domain/booking.dart';
 import 'package:tutortime/core/domain/booking_event.dart';
+import 'package:tutortime/core/domain/booking_event_type.dart';
 import 'package:tutortime/core/domain/booking_status.dart';
 import 'package:tutortime/core/domain/repositories/booking_repository.dart';
+import 'package:tutortime/core/domain/tutor_profile.dart';
+import 'package:tutortime/core/domain/weekly_availability.dart';
 import 'package:tutortime/core/providers/booking_provider.dart';
 import 'package:tutortime/core/providers/booking_scope.dart';
 import 'package:tutortime/features/booking/domain/booking_service.dart';
@@ -73,9 +77,57 @@ void main() {
     );
   });
 
-  Widget createTestWidget() {
-    return MaterialApp(
-      home: MyBookingsScreen(repository: repository, studentId: 'student-001'),
+  BookingProvider createProvider({
+    required InMemoryBookingRepository repo,
+    DateTime Function()? clock,
+  }) {
+    final availabilityRepository = InMemoryAvailabilityRepository(
+      initialWeeklyAvailability: [
+        for (var day = DateTime.monday; day <= DateTime.sunday; day++)
+          WeeklyAvailability(
+            tutorId: 'tutor-001',
+            dayOfWeek: day,
+            intervals: const [
+              AvailabilityInterval(startMinute: 0, endMinute: 1440),
+            ],
+            timeZoneId: 'Asia/Dhaka',
+          ),
+      ],
+    );
+    final tutorRepository = InMemoryTutorRepository();
+    unawaited(
+      tutorRepository.saveTutorProfile(
+        const TutorProfile(
+          userId: 'tutor-001',
+          subjects: ['Flutter'],
+          biography: 'Flutter tutor',
+          sessionMinutes: 60,
+          hourlyRate: 800,
+          currency: 'BDT',
+        ),
+      ),
+    );
+    return BookingProvider(
+      bookingRepository: repo,
+      clock: clock,
+      bookingService: BookingService(
+        bookingRepository: repo,
+        availabilityRepository: availabilityRepository,
+        tutorRepository: tutorRepository,
+        tutorNames: const {'tutor-001': 'Nusrat Jahan'},
+        clock: clock ?? () => DateTime.utc(2026, 12, 4),
+      ),
+    );
+  }
+
+  Widget createTestWidget({DateTime Function()? clock}) {
+    final provider = createProvider(repo: repository, clock: clock);
+    addTearDown(provider.dispose);
+    return BookingScope(
+      notifier: provider,
+      child: MaterialApp(
+        home: MyBookingsScreen(studentId: 'student-001', clock: clock),
+      ),
     );
   }
 
@@ -145,13 +197,57 @@ void main() {
     await tester.tap(find.text('Confirm'));
     await tester.pumpAndSettle();
 
+    expect(find.text('Booking cancelled.'), findsOneWidget);
+    expect(find.text('Cancelled'), findsOneWidget);
+    expect(find.text('Manage Booking'), findsNothing);
+
+    final updated = await repository.getBookingById('booking-001');
+    expect(updated?.status, BookingStatus.cancelled);
+    final events = await repository.getBookingEvents('booking-001');
     expect(
-      find.text('Prototype only: cancellation was not saved.'),
-      findsOneWidget,
+      events.any(
+        (e) =>
+            e.eventType == BookingEventType.bookingCancelled &&
+            e.reason == 'Schedule conflict',
+      ),
+      isTrue,
     );
   });
-  testWidgets('selects a new date and confirms rescheduling', (tester) async {
-    await tester.pumpWidget(createTestWidget());
+  testWidgets('disables late cancellation within two hours of start time', (
+    tester,
+  ) async {
+    final bookingStart = SeedData.bookings.first.startAt;
+    final withinTwoHours = bookingStart.subtract(
+      const Duration(hours: 1, minutes: 30),
+    );
+
+    await tester.pumpWidget(createTestWidget(clock: () => withinTwoHours));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Flutter'));
+    await tester.pumpAndSettle();
+
+    await tester.drag(find.byType(ListView), const Offset(0, -600));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Cancellation is disabled within 2 hours of start time.'),
+      findsOneWidget,
+    );
+    final cancelButton = tester.widget<OutlinedButton>(
+      find.ancestor(
+        of: find.text('Request cancellation'),
+        matching: find.byType(OutlinedButton),
+      ),
+    );
+    expect(cancelButton.onPressed, isNull);
+  });
+  testWidgets('selects a new date and confirms atomic rescheduling', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      createTestWidget(clock: () => DateTime.utc(2027, 1, 3)),
+    );
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('Flutter'));
@@ -177,11 +273,124 @@ void main() {
     await tester.tap(find.text('Confirm'));
     await tester.pumpAndSettle();
 
+    expect(find.text('Booking rescheduled.'), findsOneWidget);
+    final original = await repository.getBookingById('booking-001');
+    expect(original?.status, BookingStatus.cancelled);
+    final allBookings = await repository.getBookingsForStudent('student-001');
     expect(
-      find.text('Prototype only: rescheduling was not saved.'),
-      findsOneWidget,
+      allBookings.where((b) => b.status == BookingStatus.upcoming),
+      hasLength(1),
     );
   });
+  testWidgets('leaves original active if reschedule replacement fails', (
+    tester,
+  ) async {
+    final original = SeedData.bookings.first;
+    final originalLocal = original.startAt.toLocal();
+    final conflictingStart = DateTime(
+      originalLocal.year,
+      originalLocal.month,
+      5,
+      originalLocal.hour,
+      originalLocal.minute,
+    ).toUtc();
+    await repository.saveChanges(
+      bookings: [
+        Booking(
+          id: 'tutor-001_${conflictingStart.microsecondsSinceEpoch}',
+          studentId: 'other-student',
+          tutorId: 'tutor-001',
+          subject: 'Flutter',
+          startAt: conflictingStart,
+          endAt: conflictingStart.add(const Duration(hours: 1)),
+          sessionMinutes: 60,
+          tutorNameSnapshot: 'Nusrat Jahan',
+          hourlyRateSnapshot: 800,
+          currencySnapshot: 'BDT',
+          status: BookingStatus.upcoming,
+        ),
+      ],
+      events: const [],
+    );
+
+    await tester.pumpWidget(
+      createTestWidget(clock: () => DateTime.utc(2027, 1, 3)),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Flutter'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Reschedule session'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('5').last);
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Confirm'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('This tutor slot has already been booked.'),
+      findsOneWidget,
+    );
+    expect(
+      (await repository.getBookingById('booking-001'))?.status,
+      BookingStatus.upcoming,
+    );
+  });
+  testWidgets(
+    'past booking details retain tutor cancellation reason and hide actions',
+    (tester) async {
+      await repository.saveChanges(
+        bookings: [
+          Booking(
+            id: 'tutor-cancelled-1',
+            studentId: 'student-001',
+            tutorId: 'tutor-002',
+            subject: 'Algorithms',
+            startAt: DateTime.utc(2026, 11, 25, 9),
+            endAt: DateTime.utc(2026, 11, 25, 10),
+            sessionMinutes: 60,
+            tutorNameSnapshot: 'Fahim Ahmed',
+            hourlyRateSnapshot: 600,
+            currencySnapshot: 'BDT',
+            status: BookingStatus.cancelled,
+          ),
+        ],
+        events: [
+          BookingEvent(
+            id: 'ev-tutor-cancel',
+            bookingId: 'tutor-cancelled-1',
+            actorId: 'tutor-002',
+            eventType: BookingEventType.bookingCancelled,
+            occurredAt: DateTime.utc(2026, 11, 24, 10),
+            reason: 'Tutor unwell',
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(createTestWidget());
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Past'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Algorithms'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Tutor cancellation note: Tutor unwell'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Reason: Tutor unwell'), findsOneWidget);
+      expect(find.text('Reschedule session'), findsNothing);
+      expect(find.text('Request cancellation'), findsNothing);
+    },
+  );
   testWidgets('past booking details do not show management actions', (
     tester,
   ) async {

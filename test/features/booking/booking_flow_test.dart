@@ -38,6 +38,20 @@ class _ConflictGateway implements TrustedBookingGateway {
     await onAttempt(startAt);
     throw BookingConflictException();
   }
+
+  @override
+  Future<Booking> cancelBooking({required String bookingId, String? reason}) {
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<Booking> rescheduleBooking({
+    required String bookingId,
+    required DateTime replacementStartAt,
+    String? note,
+  }) {
+    throw UnimplementedError();
+  }
 }
 
 void main() {

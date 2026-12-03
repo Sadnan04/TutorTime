@@ -9,7 +9,9 @@ import { HttpsError, onCall } from 'firebase-functions/v2/https';
 
 import {
   BookingFunctionError,
+  executeCancelBooking,
   executeCreateBooking,
+  executeRescheduleBooking,
   type ActiveStudentBookingRecord,
   type AvailabilityIntervalRecord,
   type BookingEventRecordPayload,
@@ -287,7 +289,12 @@ function createFirestoreBookingStore(
               currencySnapshot: booking.currencySnapshot,
               status: booking.status,
               ...(booking.note != null ? { note: booking.note } : {}),
-              createdAt: FieldValue.serverTimestamp(),
+              ...(booking.cancellationReason != null
+                ? { cancellationReason: booking.cancellationReason }
+                : {}),
+              ...(booking.cancelledBy != null
+                ? { cancelledBy: booking.cancelledBy }
+                : {}),
               updatedAt: FieldValue.serverTimestamp(),
             });
           },
@@ -335,29 +342,66 @@ function createFirestoreBookingStore(
   };
 }
 
+async function runBookingCallable<T>(
+  request: { auth?: { uid?: string }; data?: unknown },
+  handler: (
+    store: TransactionalBookingStore,
+    callerUid: string | undefined,
+    payload: Record<string, unknown>,
+  ) => Promise<T>,
+): Promise<T> {
+  const db = getFirestore();
+  const store = createFirestoreBookingStore(db);
+  const payload =
+    request.data != null && typeof request.data === 'object'
+      ? (request.data as Record<string, unknown>)
+      : {};
+
+  try {
+    return await handler(store, request.auth?.uid, payload);
+  } catch (error) {
+    if (error instanceof BookingFunctionError) {
+      throw new HttpsError(error.code, error.message);
+    }
+    throw error;
+  }
+}
+
 export const createBooking = onCall(
   { region: 'asia-south1' },
-  async (request) => {
-    const db = getFirestore();
-    const store = createFirestoreBookingStore(db);
-    const payload =
-      request.data != null && typeof request.data === 'object'
-        ? (request.data as Record<string, unknown>)
-        : {};
-
-    try {
-      return await executeCreateBooking(store, {
-        callerUid: request.auth?.uid,
+  (request) =>
+    runBookingCallable(request, (store, callerUid, payload) =>
+      executeCreateBooking(store, {
+        callerUid,
         tutorId: payload.tutorId,
         startAtIso: payload.startAtIso,
         subject: payload.subject,
         note: payload.note,
-      });
-    } catch (error) {
-      if (error instanceof BookingFunctionError) {
-        throw new HttpsError(error.code, error.message);
-      }
-      throw error;
-    }
-  },
+      }),
+    ),
+);
+
+export const cancelBooking = onCall(
+  { region: 'asia-south1' },
+  (request) =>
+    runBookingCallable(request, (store, callerUid, payload) =>
+      executeCancelBooking(store, {
+        callerUid,
+        bookingId: payload.bookingId,
+        reason: payload.reason,
+      }),
+    ),
+);
+
+export const rescheduleBooking = onCall(
+  { region: 'asia-south1' },
+  (request) =>
+    runBookingCallable(request, (store, callerUid, payload) =>
+      executeRescheduleBooking(store, {
+        callerUid,
+        bookingId: payload.bookingId,
+        replacementStartAtIso: payload.replacementStartAtIso,
+        note: payload.note,
+      }),
+    ),
 );

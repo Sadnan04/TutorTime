@@ -223,6 +223,15 @@ class BookingService {
     String? reason,
   }) {
     return _serialized(() async {
+      if (studentId.trim().isEmpty) {
+        throw StateError('A student must be signed in to cancel.');
+      }
+      final gateway = trustedGateway;
+      if (gateway != null) {
+        await gateway.cancelBooking(bookingId: bookingId, reason: reason);
+        return;
+      }
+
       final booking = await _bookings.getBookingById(bookingId);
       if (booking == null || booking.studentId != studentId) {
         throw StateError('Booking was not found for this student.');
@@ -254,15 +263,27 @@ class BookingService {
     required String reason,
   }) {
     return _serialized(() async {
+      if (tutorId.trim().isEmpty) {
+        throw StateError('A tutor must be signed in to cancel.');
+      }
+      if (reason.trim().isEmpty) {
+        throw StateError('A reason is required for tutor cancellation.');
+      }
+      final gateway = trustedGateway;
+      if (gateway != null) {
+        await gateway.cancelBooking(
+          bookingId: bookingId,
+          reason: reason.trim(),
+        );
+        return;
+      }
+
       final booking = await _bookings.getBookingById(bookingId);
       if (booking == null || booking.tutorId != tutorId) {
         throw StateError('Booking was not found for this tutor.');
       }
       if (booking.status != BookingStatus.upcoming) {
         throw StateError('Only upcoming bookings can be cancelled.');
-      }
-      if (reason.trim().isEmpty) {
-        throw StateError('A reason is required for tutor cancellation.');
       }
 
       await _cancel(
@@ -300,6 +321,17 @@ class BookingService {
     required DateTime replacementStartAt,
   }) {
     return _serialized(() async {
+      if (studentId.trim().isEmpty) {
+        throw StateError('A student must be signed in to reschedule.');
+      }
+      final gateway = trustedGateway;
+      if (gateway != null) {
+        return gateway.rescheduleBooking(
+          bookingId: bookingId,
+          replacementStartAt: replacementStartAt.toUtc(),
+        );
+      }
+
       final original = await _bookings.getBookingById(bookingId);
       if (original == null ||
           original.studentId != studentId ||

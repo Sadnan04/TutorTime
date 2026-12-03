@@ -150,4 +150,10 @@
   - Wired `StudentDashboardScreen` -> `MyBookingsScreen` -> `BookingDetailsScreen` through `BookingScope` + `AuthScope` (removing the dashboard's hardcoded `InMemoryBookingRepository`), added `'Unknown user'` fallbacks on blank tutor snapshots, and added loading/empty/error/offline retry + `'Load more'` UI states.
   - Verified `dart format`, `flutter analyze --no-pub` (0 issues), and `flutter test` (429 tests passed).
   - Remaining before closing `TUT-013`: live Firestore bookings index/stream smoke test and PR review/merge.
+- `TUT-014` (Implement cancellation and atomic rescheduling) implemented on `feature/TUT-014-cancellation-rescheduling`:
+  - Implemented `cancelBooking` and `rescheduleBooking` Cloud Functions (`asia-south1`) in `functions/src/bookingLogic.ts` and `functions/src/index.ts`, enforcing role/ownership authorization, student 2-hour notice, tutor mandatory reason retention, status-only cancellation (no deletes) + immutable `bookingCancelled` / `bookingRescheduled` / `bookingCreated` events, `/student_booking_guards/{studentId}` updates, and atomic all-or-nothing replacement booking.
+  - Extended `TrustedBookingGateway`, `FirebaseTrustedBookingGateway`, and `BookingService` to route trusted cancellations and atomic reschedules through Cloud Functions while preserving local prototype/unit-test fidelity.
+  - Wired `BookingDetailsScreen` to `BookingScope` + `AuthScope`, disabled student cancellation within 2 hours of start time with inline explanation, displayed tutor cancellation notes prominently, and preserved the original booking intact if rescheduling fails.
+  - Verified Cloud Function lint, build, and 19 Node unit tests (`npm run lint && npm run build && npm test`), `dart format`, `flutter analyze --no-pub` (0 issues), and `flutter test` (432 tests passed).
+  - Remaining before closing `TUT-014`: live Cloud Functions / emulator smoke test and PR review/merge.
 - Continue using a separate feature branch and reviewed pull request for each implementation ticket.
