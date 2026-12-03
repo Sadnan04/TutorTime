@@ -6,7 +6,7 @@
     {"id":"TUT-002","title":"Create Firebase project and platform apps","epic":"EP-01","dependencies":"TUT-034","status":"In Progress","path":"tickets/TUT-002.md"},
     {"id":"TUT-003","title":"Integrate Firebase SDKs","epic":"EP-01","dependencies":"TUT-002","status":"In Progress","path":"tickets/TUT-003.md"},
     {"id":"TUT-004","title":"Integrate Firebase repositories and dependency injection","epic":"EP-01","dependencies":"TUT-003, TUT-029","status":"In Progress","path":"tickets/TUT-004.md"},
-    {"id":"TUT-005","title":"Implement Firebase authentication and role management","epic":"EP-02","dependencies":"TUT-004, TUT-030","status":"Draft","path":"tickets/TUT-005.md"},
+    {"id":"TUT-005","title":"Implement Firebase authentication and role management","epic":"EP-02","dependencies":"TUT-004, TUT-030","status":"In Progress","path":"tickets/TUT-005.md"},
     {"id":"TUT-006","title":"Implement student and tutor profiles","epic":"EP-03","dependencies":"TUT-005","status":"Draft","path":"tickets/TUT-006.md"},
     {"id":"TUT-007","title":"Implement tutor discovery, search, and subject filters","epic":"EP-03","dependencies":"TUT-006, TUT-031","status":"Draft","path":"tickets/TUT-007.md"},
     {"id":"TUT-008","title":"Implement weekly availability management","epic":"EP-04","dependencies":"TUT-006, TUT-031","status":"Draft","path":"tickets/TUT-008.md"},

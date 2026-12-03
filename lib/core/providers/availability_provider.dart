@@ -1,4 +1,4 @@
-﻿import 'package:flutter/foundation.dart';
+import 'package:flutter/foundation.dart';
 
 import '../domain/repositories/availability_repository.dart';
 import '../domain/time_off.dart';
@@ -40,9 +40,7 @@ class AvailabilityProvider extends ChangeNotifier {
     }
   }
 
-  Future<bool> saveWeeklyAvailability(
-    WeeklyAvailability availability,
-  ) async {
+  Future<bool> saveWeeklyAvailability(WeeklyAvailability availability) async {
     _errorMessage = null;
 
     try {
@@ -100,6 +98,14 @@ class AvailabilityProvider extends ChangeNotifier {
   }
 
   void clearError() {
+    _errorMessage = null;
+    notifyListeners();
+  }
+
+  void reset() {
+    _weeklyAvailability = const [];
+    _timeOffs = const [];
+    _isLoading = false;
     _errorMessage = null;
     notifyListeners();
   }

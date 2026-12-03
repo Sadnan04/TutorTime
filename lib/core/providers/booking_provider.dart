@@ -1,4 +1,4 @@
-﻿import 'package:flutter/foundation.dart';
+import 'package:flutter/foundation.dart';
 
 import '../domain/booking.dart';
 import '../domain/booking_event.dart';
@@ -18,9 +18,16 @@ class BookingProvider extends ChangeNotifier {
   bool isLoading = false;
   String? errorMessage;
 
+  void reset() {
+    isLoading = false;
+    errorMessage = null;
+    notifyListeners();
+  }
+
   Future<List<Booking>> getBookingHistory(String bookingId) {
     return _repository.getBookingHistory(bookingId);
   }
+
   Future<List<Booking>> getBookingsForStudent(String studentId) {
     return _repository.getBookingsForStudent(studentId);
   }
@@ -42,11 +49,13 @@ class BookingProvider extends ChangeNotifier {
     required String tutorId,
     required DateTime startAt,
   }) {
-    return _run(() => _service.createBooking(
-      studentId: studentId,
-      tutorId: tutorId,
-      startAt: startAt,
-    ));
+    return _run(
+      () => _service.createBooking(
+        studentId: studentId,
+        tutorId: tutorId,
+        startAt: startAt,
+      ),
+    );
   }
 
   Future<void> cancelByStudent({
@@ -54,11 +63,13 @@ class BookingProvider extends ChangeNotifier {
     required String studentId,
     String? reason,
   }) {
-    return _run(() => _service.cancelByStudent(
-      bookingId: bookingId,
-      studentId: studentId,
-      reason: reason,
-    ));
+    return _run(
+      () => _service.cancelByStudent(
+        bookingId: bookingId,
+        studentId: studentId,
+        reason: reason,
+      ),
+    );
   }
 
   Future<void> cancelByTutor({
@@ -66,11 +77,13 @@ class BookingProvider extends ChangeNotifier {
     required String tutorId,
     required String reason,
   }) {
-    return _run(() => _service.cancelByTutor(
-      bookingId: bookingId,
-      tutorId: tutorId,
-      reason: reason,
-    ));
+    return _run(
+      () => _service.cancelByTutor(
+        bookingId: bookingId,
+        tutorId: tutorId,
+        reason: reason,
+      ),
+    );
   }
 
   Future<Booking?> reschedule({
@@ -78,21 +91,22 @@ class BookingProvider extends ChangeNotifier {
     required String studentId,
     required DateTime replacementStartAt,
   }) {
-    return _run(() => _service.reschedule(
-      bookingId: bookingId,
-      studentId: studentId,
-      replacementStartAt: replacementStartAt,
-    ));
+    return _run(
+      () => _service.reschedule(
+        bookingId: bookingId,
+        studentId: studentId,
+        replacementStartAt: replacementStartAt,
+      ),
+    );
   }
 
   Future<void> markCompleted({
     required String bookingId,
     required String tutorId,
   }) {
-    return _run(() => _service.markCompleted(
-      bookingId: bookingId,
-      tutorId: tutorId,
-    ));
+    return _run(
+      () => _service.markCompleted(bookingId: bookingId, tutorId: tutorId),
+    );
   }
 
   Future<void> markNoShow({
@@ -100,11 +114,13 @@ class BookingProvider extends ChangeNotifier {
     required String tutorId,
     required String reason,
   }) {
-    return _run(() => _service.markNoShow(
-      bookingId: bookingId,
-      tutorId: tutorId,
-      reason: reason,
-    ));
+    return _run(
+      () => _service.markNoShow(
+        bookingId: bookingId,
+        tutorId: tutorId,
+        reason: reason,
+      ),
+    );
   }
 
   Future<T> _run<T>(Future<T> Function() action) async {

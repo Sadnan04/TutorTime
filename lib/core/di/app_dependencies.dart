@@ -171,6 +171,13 @@ class AppDependencies {
       bookingRepository: repositories.booking,
     );
 
+    authProvider.onSignedOut = () {
+      tutorDiscoveryProvider.reset();
+      availabilityProvider.reset();
+      slotProvider.reset();
+      bookingProvider.reset();
+    };
+
     return AppDependencies(
       firebaseClients: firebaseClients,
       repositories: repositories,

@@ -14,7 +14,7 @@ import 'core/providers/tutor_discovery_scope.dart';
 import 'core/theme/app_theme.dart';
 import 'core/widgets/app_error_state.dart';
 import 'features/booking/slot_provider.dart';
-import 'features/navigation/presentation/screens/role_selection_screen.dart';
+import 'features/navigation/presentation/widgets/role_navigation.dart';
 import 'features/tutor_discovery/tutor_discovery_provider.dart';
 
 Future<void> main() async {
@@ -35,7 +35,9 @@ Future<Widget> createStartupApp({
 }) async {
   try {
     final clients = await (bootstrap ?? FirebaseBootstrap()).initialize();
-    return buildFirebaseTutorTimeApp(firebaseClients: clients);
+    final dependencies = AppDependencies.firebase(clients);
+    await dependencies.providers.auth.initialize();
+    return TutorTimeApp.fromDependencies(dependencies);
   } on FirebaseInitializationException catch (error) {
     return TutorTimeStartupErrorApp(message: error.message, onRetry: onRetry);
   } catch (_) {
@@ -150,7 +152,7 @@ class TutorTimeApp extends StatelessWidget {
                 theme: AppTheme.light,
                 darkTheme: AppTheme.dark,
                 themeMode: ThemeMode.system,
-                home: const RoleSelectionScreen(),
+                home: const AuthGate(),
               ),
             ),
           ),

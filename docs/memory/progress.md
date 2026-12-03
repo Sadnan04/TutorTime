@@ -103,4 +103,9 @@
   - Centralized repository and provider wiring in `lib/core/di/app_dependencies.dart` (`AppRepositories`, `AppProviders`, `AppDependencies`) and updated `lib/main.dart` (`createStartupApp` -> `buildFirebaseTutorTimeApp`, `buildLocalTutorTimeApp`).
   - Verified `dart format`, `flutter analyze --no-pub` (0 issues), and `flutter test --no-pub` (377 tests passed).
   - Remaining before closing `TUT-004`: PR review and merge.
+- `TUT-005` (Implement authentication and role management) implemented on `feature/TUT-005-firebase-auth-roles`:
+  - Added `AuthGate`, `RoleGuard`, `dashboardForRole`, and `navigateToRoleDashboard` in `lib/features/navigation/presentation/widgets/role_navigation.dart`, guarded `StudentDashboardScreen` and `TutorDashboardScreen`, and wired `createStartupApp` / `TutorTimeApp` to restore authenticated user sessions on startup.
+  - Added `isInitialized`, `onSignedOut`, and error clearing to `AuthProvider`, plus `reset()` on `AvailabilityProvider`, `SlotProvider`, `TutorDiscoveryProvider`, and `BookingProvider`, invoked both from `AppDependencies` and `DashboardShell._handleLogout`.
+  - Verified `dart format`, `flutter analyze --no-pub` (0 issues), and `flutter test --no-pub` (383 tests passed).
+  - Remaining before closing `TUT-005`: live Firebase Auth + Firestore emulator smoke test (once Firestore rules are open/emulator configured) and PR review/merge.
 - Continue using a separate feature branch and reviewed pull request for each implementation ticket.
