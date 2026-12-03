@@ -1,30 +1,64 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/domain/booking.dart';
+import '../../../../core/domain/booking_event.dart';
 import '../../../../core/domain/booking_status.dart';
 import '../../../../core/domain/repositories/booking_repository.dart';
+import '../../../../core/providers/booking_scope.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../widgets/booking_status_chip.dart';
 import '../widgets/cancellation_reason_dialog.dart';
 
-class BookingDetailsScreen extends StatelessWidget {
+class BookingDetailsScreen extends StatefulWidget {
   const BookingDetailsScreen({
     super.key,
     required this.booking,
-    required this.repository,
+    this.repository,
   });
 
   final Booking booking;
-  final BookingRepository repository;
+  final BookingRepository? repository;
+
+  @override
+  State<BookingDetailsScreen> createState() => _BookingDetailsScreenState();
+}
+
+class _BookingDetailsScreenState extends State<BookingDetailsScreen> {
+  Future<List<BookingEvent>>? _eventsFuture;
+
+  Booking get booking => widget.booking;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _eventsFuture ??= _fetchEvents();
+  }
+
+  Future<List<BookingEvent>> _fetchEvents() {
+    final bookingProvider = BookingScope.maybeOf(context);
+    if (bookingProvider != null) {
+      return bookingProvider.getBookingEvents(booking.id);
+    }
+    final repository = widget.repository;
+    if (repository != null) {
+      return repository.getBookingEvents(booking.id);
+    }
+    return Future.value(const <BookingEvent>[]);
+  }
+
+  void _retryHistory() {
+    setState(() {
+      _eventsFuture = _fetchEvents();
+    });
+  }
 
   String _formatDate(BuildContext context, DateTime date) {
     return MaterialLocalizations.of(context).formatMediumDate(date.toLocal());
   }
 
   String _formatTime(BuildContext context, DateTime date) {
-    return MaterialLocalizations.of(context).formatTimeOfDay(
-      TimeOfDay.fromDateTime(date.toLocal()),
-    );
+    return MaterialLocalizations.of(context)
+        .formatTimeOfDay(TimeOfDay.fromDateTime(date.toLocal()));
   }
 
   Future<void> _showCancellationDialog(BuildContext context) async {
@@ -63,13 +97,12 @@ class BookingDetailsScreen extends StatelessWidget {
     if (confirmed == true && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text(
-            'Prototype only: cancellation was not saved.',
-          ),
+          content: Text('Prototype only: cancellation was not saved.'),
         ),
       );
     }
   }
+
   Future<void> _showRescheduleDialog(BuildContext context) async {
     final selectedDate = await showDatePicker(
       context: context,
@@ -112,9 +145,7 @@ class BookingDetailsScreen extends StatelessWidget {
     if (confirmed == true && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text(
-            'Prototype only: rescheduling was not saved.',
-          ),
+          content: Text('Prototype only: rescheduling was not saved.'),
         ),
       );
     }
@@ -124,11 +155,12 @@ class BookingDetailsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final canManage = booking.status == BookingStatus.upcoming;
+    final tutorDisplayName = booking.tutorNameSnapshot.trim().isEmpty
+        ? 'Unknown user'
+        : booking.tutorNameSnapshot.trim();
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Booking Details'),
-      ),
+      appBar: AppBar(title: const Text('Booking Details')),
       body: ListView(
         padding: const EdgeInsets.all(AppSpacing.md),
         children: [
@@ -150,17 +182,14 @@ class BookingDetailsScreen extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: AppSpacing.md),
-                  _detailRow('Tutor', booking.tutorNameSnapshot),
+                  _detailRow('Tutor', tutorDisplayName),
                   _detailRow('Date', _formatDate(context, booking.startAt)),
                   _detailRow(
                     'Time',
                     '${_formatTime(context, booking.startAt)} - '
                         '${_formatTime(context, booking.endAt)}',
                   ),
-                  _detailRow(
-                    'Duration',
-                    '${booking.sessionMinutes} minutes',
-                  ),
+                  _detailRow('Duration', '${booking.sessionMinutes} minutes'),
                   _detailRow(
                     'Hourly rate',
                     '${booking.currencySnapshot} '
@@ -173,8 +202,8 @@ class BookingDetailsScreen extends StatelessWidget {
           const SizedBox(height: AppSpacing.lg),
           Text('Booking History', style: theme.textTheme.titleMedium),
           const SizedBox(height: AppSpacing.sm),
-          FutureBuilder(
-            future: repository.getBookingEvents(booking.id),
+          FutureBuilder<List<BookingEvent>>(
+            future: _eventsFuture,
             builder: (context, snapshot) {
               if (snapshot.connectionState == ConnectionState.waiting) {
                 return const Center(
@@ -186,7 +215,17 @@ class BookingDetailsScreen extends StatelessWidget {
               }
 
               if (snapshot.hasError) {
-                return const Text('Could not load booking history.');
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Could not load booking history.'),
+                    const SizedBox(height: AppSpacing.sm),
+                    OutlinedButton(
+                      onPressed: _retryHistory,
+                      child: const Text('Try again'),
+                    ),
+                  ],
+                );
               }
 
               final events = snapshot.data ?? [];
@@ -198,11 +237,10 @@ class BookingDetailsScreen extends StatelessWidget {
               return Card(
                 child: Column(
                   children: events.map((event) {
-                    final eventName = event.eventType.name
-                        .replaceAllMapped(
-                          RegExp(r'([A-Z])'),
-                          (match) => ' ${match.group(1)}',
-                        );
+                    final eventName = event.eventType.name.replaceAllMapped(
+                      RegExp(r'([A-Z])'),
+                      (match) => ' ${match.group(1)}',
+                    );
 
                     return ListTile(
                       leading: const Icon(Icons.history),
@@ -270,5 +308,3 @@ class BookingDetailsScreen extends StatelessWidget {
     );
   }
 }
-
-

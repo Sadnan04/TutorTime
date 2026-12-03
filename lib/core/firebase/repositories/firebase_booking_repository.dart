@@ -100,6 +100,7 @@ class FirebaseBookingRepository implements BookingRepository {
       final snapshot = await _firestore
           .collection(FirestoreCollections.bookings)
           .where('studentId', isEqualTo: trimmedId)
+          .orderBy('startAt', descending: true)
           .limit(queryLimit)
           .get();
 
@@ -114,6 +115,59 @@ class FirebaseBookingRepository implements BookingRepository {
 
       return List<Booking>.unmodifiable(bookings);
     });
+  }
+
+  @override
+  Stream<List<Booking>> watchBookingsForStudent(
+    String studentId, {
+    int limit = 30,
+  }) {
+    final trimmedId = studentId.trim();
+    if (trimmedId.isEmpty) {
+      return Stream.value(const <Booking>[]);
+    }
+
+    final effectiveLimit = limit <= 0 ? queryLimit : limit;
+
+    return _firestore
+        .collection(FirestoreCollections.bookings)
+        .where('studentId', isEqualTo: trimmedId)
+        .orderBy('startAt', descending: true)
+        .limit(effectiveLimit)
+        .snapshots()
+        .map(
+          (snapshot) => List<Booking>.unmodifiable(
+            snapshot.docs.map(
+              (doc) => FirestoreModelConverter.bookingFromFirestore(
+                doc.data(),
+                documentId: doc.id,
+              ),
+            ),
+          ),
+        )
+        .handleError((Object error, StackTrace stackTrace) {
+          if (error is FirebaseException) {
+            if (error.code == 'unavailable' ||
+                error.code == 'network-request-failed') {
+              Error.throwWithStackTrace(
+                StateError(
+                  'You appear to be offline. Reconnect to sync your bookings.',
+                ),
+                stackTrace,
+              );
+            }
+            final message = error.message?.trim();
+            Error.throwWithStackTrace(
+              StateError(
+                message != null && message.isNotEmpty
+                    ? message
+                    : 'Unable to load bookings (${error.code}).',
+              ),
+              stackTrace,
+            );
+          }
+          Error.throwWithStackTrace(error, stackTrace);
+        });
   }
 
   @override

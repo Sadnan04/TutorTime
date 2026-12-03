@@ -1,4 +1,4 @@
-﻿import '../booking.dart';
+import '../booking.dart';
 import '../booking_event.dart';
 
 abstract interface class BookingRepository {
@@ -7,6 +7,11 @@ abstract interface class BookingRepository {
   Future<List<Booking>> getBookingHistory(String bookingId);
 
   Future<List<Booking>> getBookingsForStudent(String studentId);
+
+  Stream<List<Booking>> watchBookingsForStudent(
+    String studentId, {
+    int limit = 30,
+  });
 
   Future<List<Booking>> getBookingsForTutor(String tutorId);
 
