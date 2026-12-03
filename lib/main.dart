@@ -1,11 +1,6 @@
 import 'package:flutter/material.dart';
 
-import 'core/data/repositories/in_memory_auth_repository.dart';
-import 'core/data/repositories/in_memory_availability_repository.dart';
-import 'core/data/repositories/in_memory_booking_repository.dart';
-import 'core/data/repositories/in_memory_student_repository.dart';
-import 'core/data/repositories/in_memory_tutor_repository.dart';
-import 'core/data/seed_data.dart';
+import 'core/di/app_dependencies.dart';
 import 'core/firebase/firebase_bootstrap.dart';
 import 'core/firebase/firebase_clients.dart';
 import 'core/providers/auth_provider.dart';
@@ -18,11 +13,8 @@ import 'core/providers/slot_scope.dart';
 import 'core/providers/tutor_discovery_scope.dart';
 import 'core/theme/app_theme.dart';
 import 'core/widgets/app_error_state.dart';
-import 'features/booking/data/slot_generation_service.dart';
-import 'features/booking/domain/booking_service.dart';
 import 'features/booking/slot_provider.dart';
 import 'features/navigation/presentation/screens/role_selection_screen.dart';
-import 'features/tutor_discovery/data/tutor_discovery_service.dart';
 import 'features/tutor_discovery/tutor_discovery_provider.dart';
 
 Future<void> main() async {
@@ -43,7 +35,7 @@ Future<Widget> createStartupApp({
 }) async {
   try {
     final clients = await (bootstrap ?? FirebaseBootstrap()).initialize();
-    return await buildLocalTutorTimeApp(firebaseClients: clients);
+    return buildFirebaseTutorTimeApp(firebaseClients: clients);
   } on FirebaseInitializationException catch (error) {
     return TutorTimeStartupErrorApp(message: error.message, onRetry: onRetry);
   } catch (_) {
@@ -55,76 +47,24 @@ Future<Widget> createStartupApp({
   }
 }
 
-/// Builds the TutorTime application wired with local repositories while
-/// carrying initialized [firebaseClients] for subsequent Firebase integration.
+/// Builds the TutorTime application wired with Firebase-backed repositories
+/// through the centralized [AppDependencies] composition root.
+TutorTimeApp buildFirebaseTutorTimeApp({
+  required FirebaseClients firebaseClients,
+}) {
+  final dependencies = AppDependencies.firebase(firebaseClients);
+  return TutorTimeApp.fromDependencies(dependencies);
+}
+
+/// Builds the TutorTime application wired with local in-memory repositories
+/// through the centralized [AppDependencies] composition root.
 Future<TutorTimeApp> buildLocalTutorTimeApp({
   FirebaseClients? firebaseClients,
 }) async {
-  final tutorRepository = InMemoryTutorRepository();
-  final studentRepository = InMemoryStudentRepository();
-  final availabilityRepository = InMemoryAvailabilityRepository(
-    initialWeeklyAvailability: SeedData.weeklyAvailability,
-    initialTimeOffs: SeedData.timeOffs,
-  );
-  final bookingRepository = InMemoryBookingRepository(
-    initialBookings: SeedData.bookings,
-    initialEvents: SeedData.bookingEvents,
-  );
-
-  for (final profile in SeedData.tutorProfiles) {
-    await tutorRepository.saveTutorProfile(profile);
-  }
-
-  for (final profile in SeedData.studentProfiles) {
-    await studentRepository.saveStudentProfile(profile);
-  }
-
-  final authProvider = AuthProvider(
-    authRepository: InMemoryAuthRepository(),
-    studentRepository: studentRepository,
-    tutorRepository: tutorRepository,
-  );
-
-  final tutorDiscoveryProvider = TutorDiscoveryProvider(
-    TutorDiscoveryService(
-      tutorRepository: tutorRepository,
-      users: SeedData.users,
-    ),
-  );
-
-  final availabilityProvider = AvailabilityProvider(availabilityRepository);
-  final slotGenerationService = SlotGenerationService();
-
-  final slotProvider = SlotProvider(
-    availabilityRepository: availabilityRepository,
-    tutorRepository: tutorRepository,
-    slotGenerationService: slotGenerationService,
-  );
-
-  final bookingService = BookingService(
-    bookingRepository: bookingRepository,
-    availabilityRepository: availabilityRepository,
-    tutorRepository: tutorRepository,
-    tutorNames: {
-      for (final user in SeedData.users)
-        if (user.role.name == 'tutor') user.id: user.name,
-    },
-    slotGenerationService: slotGenerationService,
-  );
-
-  final bookingProvider = BookingProvider(
-    bookingService: bookingService,
-    bookingRepository: bookingRepository,
-  );
-
-  return TutorTimeApp(
+  final dependencies = await AppDependencies.local(
     firebaseClients: firebaseClients,
-    authProvider: authProvider,
-    tutorDiscoveryProvider: tutorDiscoveryProvider,
-    availabilityProvider: availabilityProvider,
-    slotProvider: slotProvider,
-    bookingProvider: bookingProvider,
   );
+  return TutorTimeApp.fromDependencies(dependencies);
 }
 
 class TutorTimeStartupErrorApp extends StatelessWidget {
@@ -169,6 +109,21 @@ class TutorTimeApp extends StatelessWidget {
     required this.slotProvider,
     required this.bookingProvider,
   });
+
+  factory TutorTimeApp.fromDependencies(
+    AppDependencies dependencies, {
+    Key? key,
+  }) {
+    return TutorTimeApp(
+      key: key,
+      firebaseClients: dependencies.firebaseClients,
+      authProvider: dependencies.providers.auth,
+      tutorDiscoveryProvider: dependencies.providers.tutorDiscovery,
+      availabilityProvider: dependencies.providers.availability,
+      slotProvider: dependencies.providers.slot,
+      bookingProvider: dependencies.providers.booking,
+    );
+  }
 
   final FirebaseClients? firebaseClients;
   final AuthProvider authProvider;

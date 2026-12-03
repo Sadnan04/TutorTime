@@ -1,0 +1,732 @@
+// ignore_for_file: subtype_of_sealed_class
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tutortime/core/domain/availability_interval.dart';
+import 'package:tutortime/core/domain/booking.dart';
+import 'package:tutortime/core/domain/booking_event.dart';
+import 'package:tutortime/core/domain/booking_event_type.dart';
+import 'package:tutortime/core/domain/booking_status.dart';
+import 'package:tutortime/core/domain/student_profile.dart';
+import 'package:tutortime/core/domain/time_off.dart';
+import 'package:tutortime/core/domain/tutor_profile.dart';
+import 'package:tutortime/core/domain/user_role.dart';
+import 'package:tutortime/core/domain/weekly_availability.dart';
+import 'package:tutortime/core/firebase/firestore_collections.dart';
+import 'package:tutortime/core/firebase/repositories/firebase_auth_repository.dart';
+import 'package:tutortime/core/firebase/repositories/firebase_availability_repository.dart';
+import 'package:tutortime/core/firebase/repositories/firebase_booking_repository.dart';
+import 'package:tutortime/core/firebase/repositories/firebase_student_repository.dart';
+import 'package:tutortime/core/firebase/repositories/firebase_tutor_repository.dart';
+
+class _FakeUser extends Fake implements User {
+  _FakeUser({required this.uid, required this.email});
+
+  @override
+  final String uid;
+
+  @override
+  final String email;
+
+  String? _displayName;
+
+  @override
+  String? get displayName => _displayName;
+
+  @override
+  Future<void> updateDisplayName(String? displayName) async {
+    _displayName = displayName;
+  }
+}
+
+class _FakeUserCredential extends Fake implements UserCredential {
+  _FakeUserCredential(this.user);
+
+  @override
+  final User user;
+}
+
+class _FakeFirebaseAuth extends Fake implements FirebaseAuth {
+  final Map<String, ({_FakeUser user, String password})> _accounts = {};
+  _FakeUser? _currentUser;
+  int _uidSequence = 1;
+  FirebaseAuthException? nextAuthError;
+
+  @override
+  User? get currentUser => _currentUser;
+
+  @override
+  Future<UserCredential> createUserWithEmailAndPassword({
+    required String email,
+    required String password,
+  }) async {
+    final error = nextAuthError;
+    if (error != null) {
+      nextAuthError = null;
+      throw error;
+    }
+    if (_accounts.containsKey(email)) {
+      throw FirebaseAuthException(
+        code: 'email-already-in-use',
+        message: 'Email already in use.',
+      );
+    }
+    final user = _FakeUser(uid: 'firebase-uid-${_uidSequence++}', email: email);
+    _accounts[email] = (user: user, password: password);
+    _currentUser = user;
+    return _FakeUserCredential(user);
+  }
+
+  @override
+  Future<UserCredential> signInWithEmailAndPassword({
+    required String email,
+    required String password,
+  }) async {
+    final error = nextAuthError;
+    if (error != null) {
+      nextAuthError = null;
+      throw error;
+    }
+    final record = _accounts[email];
+    if (record == null || record.password != password) {
+      throw FirebaseAuthException(
+        code: 'invalid-credential',
+        message: 'Invalid credentials.',
+      );
+    }
+    _currentUser = record.user;
+    return _FakeUserCredential(record.user);
+  }
+
+  @override
+  Future<void> signOut() async {
+    _currentUser = null;
+  }
+}
+
+class _InMemoryFirestore extends Fake implements FirebaseFirestore {
+  final Map<String, Map<String, Map<String, dynamic>>> collections = {};
+  FirebaseException? nextError;
+  int _autoId = 1;
+
+  Map<String, Map<String, dynamic>> collectionData(String path) {
+    return collections.putIfAbsent(path, () => {});
+  }
+
+  void throwIfConfigured() {
+    final error = nextError;
+    if (error != null) {
+      nextError = null;
+      throw error;
+    }
+  }
+
+  String nextAutoId() => 'auto-${_autoId++}';
+
+  @override
+  CollectionReference<Map<String, dynamic>> collection(String collectionPath) {
+    return _FakeCollectionReference(this, collectionPath);
+  }
+
+  @override
+  WriteBatch batch() => _FakeWriteBatch(this);
+}
+
+class _FakeCollectionReference extends Fake
+    implements CollectionReference<Map<String, dynamic>> {
+  _FakeCollectionReference(this._store, this._path);
+
+  final _InMemoryFirestore _store;
+  final String _path;
+
+  @override
+  String get path => _path;
+
+  @override
+  DocumentReference<Map<String, dynamic>> doc([String? path]) {
+    final id = path ?? _store.nextAutoId();
+    return _FakeDocumentReference(_store, _path, id);
+  }
+
+  @override
+  Query<Map<String, dynamic>> where(
+    Object field, {
+    Object? isEqualTo,
+    Object? isNotEqualTo,
+    Object? isLessThan,
+    Object? isLessThanOrEqualTo,
+    Object? isGreaterThan,
+    Object? isGreaterThanOrEqualTo,
+    Object? arrayContains,
+    Iterable<Object?>? arrayContainsAny,
+    Iterable<Object?>? whereIn,
+    Iterable<Object?>? whereNotIn,
+    bool? isNull,
+  }) {
+    return _FakeQuery(
+      _store,
+      _path,
+      equalsField: field is String ? field : field.toString(),
+      equalsValue: isEqualTo,
+    );
+  }
+
+  @override
+  Query<Map<String, dynamic>> limit(int limit) {
+    return _FakeQuery(_store, _path, limitCount: limit);
+  }
+
+  @override
+  Future<QuerySnapshot<Map<String, dynamic>>> get([GetOptions? options]) {
+    return _FakeQuery(_store, _path).get(options);
+  }
+}
+
+class _FakeQuery extends Fake implements Query<Map<String, dynamic>> {
+  _FakeQuery(
+    this._store,
+    this._path, {
+    this.equalsField,
+    this.equalsValue,
+    this.limitCount,
+  });
+
+  final _InMemoryFirestore _store;
+  final String _path;
+  final String? equalsField;
+  final Object? equalsValue;
+  final int? limitCount;
+
+  @override
+  Query<Map<String, dynamic>> limit(int limit) {
+    return _FakeQuery(
+      _store,
+      _path,
+      equalsField: equalsField,
+      equalsValue: equalsValue,
+      limitCount: limit,
+    );
+  }
+
+  @override
+  Future<QuerySnapshot<Map<String, dynamic>>> get([GetOptions? options]) async {
+    _store.throwIfConfigured();
+    final entries = _store.collectionData(_path).entries.where((entry) {
+      if (equalsField == null) return true;
+      return entry.value[equalsField] == equalsValue;
+    });
+    final bounded = limitCount != null ? entries.take(limitCount!) : entries;
+    final docs = bounded
+        .map(
+          (entry) => _FakeQueryDocumentSnapshot(
+            entry.key,
+            Map<String, dynamic>.from(entry.value),
+          ),
+        )
+        .toList();
+    return _FakeQuerySnapshot(docs);
+  }
+}
+
+class _FakeDocumentReference extends Fake
+    implements DocumentReference<Map<String, dynamic>> {
+  _FakeDocumentReference(this._store, this._collectionPath, this.id);
+
+  final _InMemoryFirestore _store;
+  final String _collectionPath;
+
+  @override
+  final String id;
+
+  @override
+  String get path => '$_collectionPath/$id';
+
+  @override
+  CollectionReference<Map<String, dynamic>> collection(String collectionPath) {
+    return _FakeCollectionReference(
+      _store,
+      '$_collectionPath/$id/$collectionPath',
+    );
+  }
+
+  @override
+  Future<DocumentSnapshot<Map<String, dynamic>>> get([
+    GetOptions? options,
+  ]) async {
+    _store.throwIfConfigured();
+    final data = _store.collectionData(_collectionPath)[id];
+    return _FakeDocumentSnapshot(
+      id,
+      data == null ? null : Map<String, dynamic>.from(data),
+    );
+  }
+
+  @override
+  Future<void> set(Map<String, dynamic> data, [SetOptions? options]) async {
+    _store.throwIfConfigured();
+    applySet(data, options);
+  }
+
+  void applySet(Map<String, dynamic> data, [SetOptions? options]) {
+    final collection = _store.collectionData(_collectionPath);
+    if (options?.merge == true && collection.containsKey(id)) {
+      collection[id] = {...collection[id]!, ...Map<String, dynamic>.from(data)};
+    } else {
+      collection[id] = Map<String, dynamic>.from(data);
+    }
+  }
+
+  @override
+  Future<void> delete() async {
+    _store.throwIfConfigured();
+    _store.collectionData(_collectionPath).remove(id);
+  }
+}
+
+class _FakeWriteBatch extends Fake implements WriteBatch {
+  _FakeWriteBatch(this._store);
+
+  final _InMemoryFirestore _store;
+  final List<void Function()> _operations = [];
+
+  @override
+  void set<T>(DocumentReference<T> document, T data, [SetOptions? options]) {
+    final ref = document as _FakeDocumentReference;
+    final map = Map<String, dynamic>.from(data as Map);
+    _operations.add(() => ref.applySet(map, options));
+  }
+
+  @override
+  void delete(DocumentReference<Object?> document) {
+    final ref = document as _FakeDocumentReference;
+    _operations.add(
+      () => _store.collectionData(ref._collectionPath).remove(ref.id),
+    );
+  }
+
+  @override
+  Future<void> commit() async {
+    _store.throwIfConfigured();
+    for (final operation in _operations) {
+      operation();
+    }
+  }
+}
+
+class _FakeDocumentSnapshot extends Fake
+    implements DocumentSnapshot<Map<String, dynamic>> {
+  _FakeDocumentSnapshot(this.id, this._data);
+
+  @override
+  final String id;
+
+  final Map<String, dynamic>? _data;
+
+  @override
+  bool get exists => _data != null;
+
+  @override
+  Map<String, dynamic>? data() => _data;
+}
+
+class _FakeQueryDocumentSnapshot extends Fake
+    implements QueryDocumentSnapshot<Map<String, dynamic>> {
+  _FakeQueryDocumentSnapshot(this.id, this._data);
+
+  @override
+  final String id;
+
+  final Map<String, dynamic> _data;
+
+  @override
+  bool get exists => true;
+
+  @override
+  Map<String, dynamic> data() => _data;
+}
+
+class _FakeQuerySnapshot extends Fake
+    implements QuerySnapshot<Map<String, dynamic>> {
+  _FakeQuerySnapshot(this.docs);
+
+  @override
+  final List<QueryDocumentSnapshot<Map<String, dynamic>>> docs;
+}
+
+void main() {
+  group('FirebaseAuthRepository', () {
+    late _FakeFirebaseAuth auth;
+    late _InMemoryFirestore firestore;
+    late FirebaseAuthRepository repository;
+
+    setUp(() {
+      auth = _FakeFirebaseAuth();
+      firestore = _InMemoryFirestore();
+      repository = FirebaseAuthRepository(auth: auth, firestore: firestore);
+    });
+
+    test(
+      'registers user in Auth and /users/{uid} without storing password',
+      () async {
+        final user = await repository.register(
+          name: '  Ayesha Rahman ',
+          email: ' AYESHA@EXAMPLE.COM ',
+          password: 'password123',
+          role: ' STUDENT ',
+        );
+
+        expect(user.id, 'firebase-uid-1');
+        expect(user.name, 'Ayesha Rahman');
+        expect(user.email, 'ayesha@example.com');
+        expect(user.role, UserRole.student);
+
+        final stored = firestore.collectionData(
+          FirestoreCollections.users,
+        )[user.id]!;
+        expect(stored['name'], 'Ayesha Rahman');
+        expect(stored['role'], 'student');
+        expect(stored.containsKey('password'), isFalse);
+        expect((await repository.getCurrentUser())?.id, user.id);
+      },
+    );
+
+    test(
+      'validates inputs and maps Auth errors to domain exceptions',
+      () async {
+        await expectLater(
+          repository.register(
+            name: ' ',
+            email: 'a@b.com',
+            password: 'password123',
+            role: 'student',
+          ),
+          throwsArgumentError,
+        );
+        await expectLater(
+          repository.register(
+            name: 'Ayesha',
+            email: 'bad-email',
+            password: 'password123',
+            role: 'student',
+          ),
+          throwsArgumentError,
+        );
+        await expectLater(
+          repository.register(
+            name: 'Ayesha',
+            email: 'a@b.com',
+            password: '123',
+            role: 'student',
+          ),
+          throwsArgumentError,
+        );
+        await expectLater(
+          repository.register(
+            name: 'Ayesha',
+            email: 'a@b.com',
+            password: 'password123',
+            role: 'admin',
+          ),
+          throwsArgumentError,
+        );
+
+        await repository.register(
+          name: 'Ayesha',
+          email: 'ayesha@example.com',
+          password: 'password123',
+          role: 'student',
+        );
+        await repository.signOut();
+
+        await expectLater(
+          repository.register(
+            name: 'Duplicate',
+            email: 'ayesha@example.com',
+            password: 'password123',
+            role: 'tutor',
+          ),
+          throwsStateError,
+        );
+        await expectLater(
+          repository.signIn(email: 'ayesha@example.com', password: 'wrong'),
+          throwsStateError,
+        );
+
+        final signedIn = await repository.signIn(
+          email: ' AYESHA@EXAMPLE.COM ',
+          password: 'password123',
+        );
+        expect(signedIn.role, UserRole.student);
+      },
+    );
+
+    test('returns null from getCurrentUser if /users doc is missing and wraps FirebaseException', () async {
+      await repository.register(
+        name: 'Ayesha',
+        email: 'ayesha@example.com',
+        password: 'password123',
+        role: 'student',
+      );
+      firestore.collectionData(FirestoreCollections.users).clear();
+      expect(await repository.getCurrentUser(), isNull);
+
+      firestore.nextError = FirebaseException(
+        plugin: 'cloud_firestore',
+        code: 'unavailable',
+        message: 'Offline',
+      );
+      await expectLater(repository.getCurrentUser(), throwsStateError);
+    });
+  });
+
+  group('FirebaseStudentRepository', () {
+    late _InMemoryFirestore firestore;
+    late FirebaseStudentRepository repository;
+
+    setUp(() {
+      firestore = _InMemoryFirestore();
+      repository = FirebaseStudentRepository(firestore: firestore);
+    });
+
+    test('saves, normalizes, and fetches StudentProfile', () async {
+      expect(await repository.getStudentProfileByUserId('missing'), isNull);
+      expect(await repository.getStudentProfileByUserId('   '), isNull);
+
+      await repository.saveStudentProfile(
+        StudentProfile(
+          userId: 'student-1',
+          educationLevel: '  Undergraduate  ',
+          learningGoals: const ['  Flutter ', 'Dart'],
+        ),
+      );
+
+      final loaded = await repository.getStudentProfileByUserId('student-1');
+      expect(loaded, isNotNull);
+      expect(loaded!.educationLevel, 'Undergraduate');
+      expect(loaded.learningGoals, ['Flutter', 'Dart']);
+      expect(() => loaded.learningGoals.add('Extra'), throwsUnsupportedError);
+    });
+
+    test('validates StudentProfile before writing', () async {
+      await expectLater(
+        repository.saveStudentProfile(
+          const StudentProfile(
+            userId: 'student-1',
+            educationLevel: '',
+            learningGoals: ['Flutter'],
+          ),
+        ),
+        throwsArgumentError,
+      );
+    });
+  });
+
+  group('FirebaseTutorRepository', () {
+    late _InMemoryFirestore firestore;
+    late FirebaseTutorRepository repository;
+
+    setUp(() {
+      firestore = _InMemoryFirestore();
+      repository = FirebaseTutorRepository(firestore: firestore, queryLimit: 2);
+    });
+
+    test('saves, fetches by id, and bounds getAllTutors', () async {
+      expect(await repository.getTutorById('missing'), isNull);
+
+      for (var i = 1; i <= 3; i++) {
+        await repository.saveTutorProfile(
+          TutorProfile(
+            userId: 'tutor-$i',
+            subjects: const [' Math ', 'Physics'],
+            biography: '  Tutor bio $i  ',
+            sessionMinutes: 60,
+            hourlyRate: 500 + i * 50,
+            currency: ' bdt ',
+          ),
+        );
+      }
+
+      final tutor1 = await repository.getTutorById('tutor-1');
+      expect(tutor1, isNotNull);
+      expect(tutor1!.subjects, ['Math', 'Physics']);
+      expect(tutor1.biography, 'Tutor bio 1');
+      expect(tutor1.currency, 'BDT');
+
+      final bounded = await repository.getAllTutors();
+      expect(bounded, hasLength(2));
+      expect(() => bounded.clear(), throwsUnsupportedError);
+    });
+  });
+
+  group('FirebaseAvailabilityRepository', () {
+    late _InMemoryFirestore firestore;
+    late FirebaseAvailabilityRepository repository;
+
+    setUp(() {
+      firestore = _InMemoryFirestore();
+      repository = FirebaseAvailabilityRepository(firestore: firestore);
+    });
+
+    test('persists weekly availability deterministically and enforces immutability', () async {
+      final monday = WeeklyAvailability(
+        tutorId: 'tutor-1',
+        dayOfWeek: DateTime.monday,
+        intervals: const [
+          AvailabilityInterval(startMinute: 540, endMinute: 720),
+        ],
+        timeZoneId: 'Asia/Dhaka',
+      );
+      await repository.saveWeeklyAvailability(monday);
+
+      final updatedMonday = WeeklyAvailability(
+        tutorId: 'tutor-1',
+        dayOfWeek: DateTime.monday,
+        intervals: const [
+          AvailabilityInterval(startMinute: 600, endMinute: 780),
+        ],
+        timeZoneId: 'Asia/Dhaka',
+      );
+      await repository.saveWeeklyAvailability(updatedMonday);
+
+      final result = await repository.getWeeklyAvailability('tutor-1');
+      expect(result, hasLength(1));
+      expect(result.first.intervals.first.startMinute, 600);
+      expect(() => result.clear(), throwsUnsupportedError);
+      expect(
+        () => result.first.intervals.add(
+          const AvailabilityInterval(startMinute: 800, endMinute: 900),
+        ),
+        throwsUnsupportedError,
+      );
+    });
+
+    test('saves, lists, and deletes time-off records', () async {
+      await repository.saveTimeOff(
+        TimeOff(
+          id: 'to-1',
+          tutorId: 'tutor-1',
+          startAt: DateTime.utc(2027, 1, 10),
+          endAt: DateTime.utc(2027, 1, 11),
+          reason: '  Personal leave  ',
+        ),
+      );
+
+      final list = await repository.getTimeOffs('tutor-1');
+      expect(list, hasLength(1));
+      expect(list.first.reason, 'Personal leave');
+      expect(() => list.clear(), throwsUnsupportedError);
+
+      await repository.deleteTimeOff('to-1');
+      expect(await repository.getTimeOffs('tutor-1'), isEmpty);
+    });
+  });
+
+  group('FirebaseBookingRepository', () {
+    late _InMemoryFirestore firestore;
+    late FirebaseBookingRepository repository;
+
+    final booking1 = Booking(
+      id: 'tutor-1_100',
+      studentId: 'student-1',
+      tutorId: 'tutor-1',
+      subject: 'Flutter',
+      startAt: DateTime.utc(2027, 1, 4, 9),
+      endAt: DateTime.utc(2027, 1, 4, 10),
+      sessionMinutes: 60,
+      tutorNameSnapshot: 'Nusrat Jahan',
+      hourlyRateSnapshot: 800,
+      currencySnapshot: 'BDT',
+      status: BookingStatus.upcoming,
+    );
+
+    final createdEvent = BookingEvent(
+      id: 'event-1',
+      bookingId: booking1.id,
+      actorId: 'student-1',
+      eventType: BookingEventType.bookingCreated,
+      occurredAt: DateTime.utc(2027, 1, 1, 8),
+    );
+
+    setUp(() {
+      firestore = _InMemoryFirestore();
+      repository = FirebaseBookingRepository(firestore: firestore);
+    });
+
+    test(
+      'commits bookings and events atomically and preserves booking history',
+      () async {
+        await repository.saveChanges(
+          bookings: [booking1],
+          events: [createdEvent],
+        );
+
+        final loaded = await repository.getBookingById(booking1.id);
+        expect(loaded, isNotNull);
+        expect(loaded!.status, BookingStatus.upcoming);
+
+        final cancelled = booking1.copyWith(status: BookingStatus.cancelled);
+        final cancelEvent = BookingEvent(
+          id: 'event-2',
+          bookingId: booking1.id,
+          actorId: 'student-1',
+          eventType: BookingEventType.bookingCancelled,
+          occurredAt: DateTime.utc(2027, 1, 2, 8),
+          reason: 'Schedule change',
+        );
+        await repository.saveChanges(
+          bookings: [cancelled],
+          events: [cancelEvent],
+        );
+
+        final history = await repository.getBookingHistory(booking1.id);
+        expect(history, hasLength(2));
+        expect(history.first.status, BookingStatus.upcoming);
+        expect(history.last.status, BookingStatus.cancelled);
+
+        final studentBookings = await repository.getBookingsForStudent(
+          'student-1',
+        );
+        final tutorBookings = await repository.getBookingsForTutor('tutor-1');
+        final events = await repository.getBookingEvents(booking1.id);
+        expect(studentBookings, hasLength(1));
+        expect(tutorBookings, hasLength(1));
+        expect(events, hasLength(2));
+        expect(() => studentBookings.clear(), throwsUnsupportedError);
+        expect(() => events.clear(), throwsUnsupportedError);
+      },
+    );
+
+    test(
+      'validates entire batch before committing and wraps Firestore errors',
+      () async {
+        await expectLater(
+          repository.saveChanges(
+            bookings: [booking1],
+            events: [
+              BookingEvent(
+                id: ' ',
+                bookingId: booking1.id,
+                actorId: 'student-1',
+                eventType: BookingEventType.bookingCreated,
+                occurredAt: DateTime.utc(2027, 1, 1),
+              ),
+            ],
+          ),
+          throwsArgumentError,
+        );
+        expect(await repository.getBookingById(booking1.id), isNull);
+
+        firestore.nextError = FirebaseException(
+          plugin: 'cloud_firestore',
+          code: 'permission-denied',
+          message: 'Denied',
+        );
+        await expectLater(
+          repository.saveChanges(bookings: [booking1], events: [createdEvent]),
+          throwsStateError,
+        );
+      },
+    );
+  });
+}

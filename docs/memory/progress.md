@@ -97,4 +97,10 @@
   - Added `FirebaseClients`, `FirebaseBootstrap`, `createStartupApp`, and `TutorTimeStartupErrorApp` in `lib/core/firebase/` and `lib/main.dart`.
   - Verified `dart format`, `flutter analyze --no-pub` (0 issues), `flutter test --no-pub` (349 tests passed), and live Android emulator `flutter run` (`sdk gphone64 arm64`) build/launch.
   - Remaining before closing `TUT-003`: optional iOS simulator smoke test and PR review/merge.
+- `TUT-004` (Integrate Firebase repositories and dependency wiring) implemented on `feature/TUT-004-firebase-repositories-di`:
+  - Added `FirestoreCollections` and `FirestoreModelConverter` in `lib/core/firebase/` reusing `TUT-029` mappers while converting Firestore `Timestamp` values, falling back to document IDs, defaulting optional/missing fields safely, and rejecting malformed required fields with `FormatException`.
+  - Implemented `FirebaseAuthRepository`, `FirebaseStudentRepository`, `FirebaseTutorRepository`, `FirebaseAvailabilityRepository`, and `FirebaseBookingRepository` under `lib/core/firebase/repositories/` implementing all `TUT-029` repository contracts and normalizing Firebase errors via `firebase_repository_support.dart`.
+  - Centralized repository and provider wiring in `lib/core/di/app_dependencies.dart` (`AppRepositories`, `AppProviders`, `AppDependencies`) and updated `lib/main.dart` (`createStartupApp` -> `buildFirebaseTutorTimeApp`, `buildLocalTutorTimeApp`).
+  - Verified `dart format`, `flutter analyze --no-pub` (0 issues), and `flutter test --no-pub` (377 tests passed).
+  - Remaining before closing `TUT-004`: PR review and merge.
 - Continue using a separate feature branch and reviewed pull request for each implementation ticket.

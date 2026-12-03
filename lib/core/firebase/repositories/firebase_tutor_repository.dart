@@ -1,0 +1,89 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+
+import '../../domain/repositories/tutor_repository.dart';
+import '../../domain/tutor_profile.dart';
+import '../../domain/validators/tutor_profile_validator.dart';
+import '../firestore_collections.dart';
+import '../firestore_model_converter.dart';
+import 'firebase_repository_support.dart';
+
+/// Firebase-backed [TutorRepository] storing tutor profiles under
+/// `/tutors/{tutorId}`.
+class FirebaseTutorRepository implements TutorRepository {
+  FirebaseTutorRepository({required this._firestore, this.queryLimit = 30});
+
+  final FirebaseFirestore _firestore;
+  final int queryLimit;
+
+  @override
+  Future<List<TutorProfile>> getAllTutors() {
+    return runFirebaseOperation(() async {
+      final snapshot = await _firestore
+          .collection(FirestoreCollections.tutors)
+          .limit(queryLimit)
+          .get();
+
+      final profiles = snapshot.docs
+          .map(
+            (doc) => FirestoreModelConverter.tutorProfileFromFirestore(
+              doc.data(),
+              documentId: doc.id,
+            ),
+          )
+          .toList();
+
+      return List<TutorProfile>.unmodifiable(profiles);
+    });
+  }
+
+  @override
+  Future<TutorProfile?> getTutorById(String tutorId) {
+    return runFirebaseOperation(() async {
+      final trimmedId = tutorId.trim();
+      if (trimmedId.isEmpty) {
+        return null;
+      }
+
+      final doc = await _firestore
+          .collection(FirestoreCollections.tutors)
+          .doc(trimmedId)
+          .get();
+
+      final data = doc.data();
+      if (!doc.exists || data == null) {
+        return null;
+      }
+
+      return FirestoreModelConverter.tutorProfileFromFirestore(
+        data,
+        documentId: doc.id,
+      );
+    });
+  }
+
+  @override
+  Future<void> saveTutorProfile(TutorProfile profile) {
+    return runFirebaseOperation(() async {
+      TutorProfileValidator.validate(profile);
+
+      final safeProfile = TutorProfile(
+        userId: profile.userId.trim(),
+        subjects: List.unmodifiable(
+          profile.subjects.map((subject) => subject.trim()),
+        ),
+        biography: profile.biography.trim(),
+        sessionMinutes: profile.sessionMinutes,
+        hourlyRate: profile.hourlyRate,
+        currency: profile.currency.trim().toUpperCase(),
+      );
+
+      await _firestore
+          .collection(FirestoreCollections.tutors)
+          .doc(safeProfile.userId)
+          .set(
+            FirestoreModelConverter.tutorProfileToFirestore(safeProfile),
+            SetOptions(merge: true),
+          );
+    });
+  }
+}
