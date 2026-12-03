@@ -1,4 +1,4 @@
-﻿# TutorTime Progress
+# TutorTime Progress
 
 ## Current state
 
@@ -89,6 +89,7 @@
 - docs/planning/task-map.md and docs/planning/ticket-index.json updated to Completed.
 ## Next action
 
-- Review TUT-033 (Unit and widget testing), currently Draft, and confirm its scope against the completed local business logic.
+- `TUT-002` (Firebase project and platform apps) in progress on `feature/TUT-002-firebase-project-setup`:
+  - Created Firebase project `tutortime-dev-1234`, registered Android and iOS apps (`com.tutortime.tutortime`) via FlutterFire, created `.firebaserc`, enabled Email/Password Auth in `firebase.json`, and provisioned the `(default)` Standard Firestore database in `asia-south1`.
+  - Remaining before closing `TUT-002`: confirm least-privilege team access in Firebase Console, finalize `.gitignore` config exclusions when moving to production (deferred by owner), and add `firebase_core` in `TUT-003` so `flutter analyze` passes on `lib/firebase_options.dart`.
 - Continue using a separate feature branch and reviewed pull request for each implementation ticket.
-- Keep Firebase integration deferred until the UI, local business logic, and local testing phases are complete.

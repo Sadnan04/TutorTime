@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "146632188086",
+    "project_id": "tutortime-dev-1234",
+    "storage_bucket": "tutortime-dev-1234.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:146632188086:android:84f9bf619bc83b264a0617",
+        "android_client_info": {
+          "package_name": "com.tutortime.tutortime"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBZIpq392hKlRRtrI4Ht2bEZ0LC0-GTS1Y"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
