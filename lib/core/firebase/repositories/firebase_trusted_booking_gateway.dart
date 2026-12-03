@@ -7,6 +7,7 @@ import 'package:firebase_core/firebase_core.dart';
 
 import '../../../features/booking/domain/trusted_booking_gateway.dart';
 import '../../domain/booking.dart';
+import '../../domain/booking_status.dart';
 import '../firestore_model_converter.dart';
 import 'firebase_repository_support.dart';
 
@@ -46,6 +47,7 @@ class FirebaseTrustedBookingGateway implements TrustedBookingGateway {
   static const String createBookingFunctionName = 'createBooking';
   static const String cancelBookingFunctionName = 'cancelBooking';
   static const String rescheduleBookingFunctionName = 'rescheduleBooking';
+  static const String updateBookingOutcomeFunctionName = 'updateBookingOutcome';
   static const String _defaultEmulatorOrigin = String.fromEnvironment(
     'FUNCTIONS_EMULATOR_ORIGIN',
   );
@@ -148,6 +150,39 @@ class FirebaseTrustedBookingGateway implements TrustedBookingGateway {
           'bookingId': trimmedId,
           'replacementStartAtIso': replacementStartAt.toUtc().toIso8601String(),
           if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+        },
+      );
+    });
+  }
+
+  @override
+  Future<Booking> finalizeBookingOutcome({
+    required String bookingId,
+    required BookingStatus status,
+    String? reason,
+  }) {
+    return runFirebaseOperation(() async {
+      final trimmedId = bookingId.trim();
+      if (trimmedId.isEmpty) {
+        throw ArgumentError('Booking ID is required.');
+      }
+      final outcome = switch (status) {
+        BookingStatus.completed => 'completed',
+        BookingStatus.noShow => 'noShow',
+        _ => throw ArgumentError(
+          'Booking outcome must be completed or noShow.',
+        ),
+      };
+
+      return _invokeBookingCallable(
+        functionName: updateBookingOutcomeFunctionName,
+        missingTokenMessage:
+            'Authentication is required to finalize a booking.',
+        dataPayload: {
+          'bookingId': trimmedId,
+          'outcome': outcome,
+          if (reason != null && reason.trim().isNotEmpty)
+            'reason': reason.trim(),
         },
       );
     });

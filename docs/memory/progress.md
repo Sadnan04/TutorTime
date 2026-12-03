@@ -162,4 +162,10 @@
   - Removed the inline `InMemoryBookingRepository` from `TutorDashboardScreen` and wired `TutorScheduleScreen` to `BookingScope` + `AuthScope` with Day/Week navigation, student note visibility, `'Unknown user'` fallbacks, loading/empty/error/offline retry states, and `'Load more'` pagination.
   - Verified `dart format`, `flutter analyze --no-pub` (0 issues), and `flutter test` (436 tests passed).
   - Remaining before closing `TUT-015`: live Firestore tutor range index/stream smoke test and PR review/merge.
+- `TUT-016` (Implement completed, no-show, and tutor cancellation actions) implemented on `feature/TUT-016-tutor-booking-actions`:
+  - Added `updateBookingOutcome` callable Cloud Function (`asia-south1`) in `functions/src/bookingLogic.ts` and `functions/src/index.ts`, verifying tutor ownership, `upcoming` -> `completed`/`noShow` transition validity, session-ended (`endAt <= now`) cutoff, mandatory non-empty reason for `noShow`, immutable `bookingCompleted`/`bookingNoShow` event creation, and `/student_booking_guards/{studentId}` count updates (alongside `cancelBooking` mandatory tutor reason validation).
+  - Extended `TrustedBookingGateway`, `FirebaseTrustedBookingGateway`, and `BookingService` to route `markCompleted` and `markNoShow` through `updateBookingOutcome` when a gateway is configured.
+  - Wired `TutorScheduleScreen` to `BookingProvider.markCompleted`, `markNoShow`, and `cancelByTutor`, disabling outcome finalization until the session ends and removing prototype stubs.
+  - Verified Cloud Function lint, build, and 21 Node unit tests (`npm run lint && npm run build && npm test`), `dart format`, `flutter analyze --no-pub` (0 issues), and `flutter test` (439 tests passed).
+  - Remaining before closing `TUT-016`: live Cloud Functions / emulator smoke test and PR review/merge.
 - Continue using a separate feature branch and reviewed pull request for each implementation ticket.

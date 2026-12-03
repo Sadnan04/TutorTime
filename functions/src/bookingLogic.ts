@@ -39,6 +39,13 @@ export interface RescheduleBookingInput {
   note?: unknown;
 }
 
+export interface UpdateBookingOutcomeInput {
+  callerUid: string | undefined;
+  bookingId: unknown;
+  outcome: unknown;
+  reason?: unknown;
+}
+
 export interface UserRecord {
   id: string;
   name?: string | null;
@@ -107,7 +114,7 @@ export interface BookingRecordPayload {
   tutorNameSnapshot: string;
   hourlyRateSnapshot: number;
   currencySnapshot: string;
-  status: 'upcoming' | 'cancelled';
+  status: 'upcoming' | 'cancelled' | 'completed' | 'noShow';
   note: string | null;
   cancellationReason?: string | null;
   cancelledBy?: string | null;
@@ -117,8 +124,19 @@ export interface BookingEventRecordPayload {
   id: string;
   bookingId: string;
   actorId: string;
-  eventType: 'bookingCreated' | 'bookingCancelled' | 'bookingRescheduled';
-  lifecycleAction: 'created' | 'rebooked' | 'cancelled' | 'rescheduled';
+  eventType:
+    | 'bookingCreated'
+    | 'bookingCancelled'
+    | 'bookingRescheduled'
+    | 'bookingCompleted'
+    | 'bookingNoShow';
+  lifecycleAction:
+    | 'created'
+    | 'rebooked'
+    | 'cancelled'
+    | 'rescheduled'
+    | 'completed'
+    | 'noShow';
   rebooked: boolean;
   occurredAt: Date;
   reason: string | null;
@@ -135,7 +153,7 @@ export interface SerializedBooking {
   tutorNameSnapshot: string;
   hourlyRateSnapshot: number;
   currencySnapshot: string;
-  status: 'upcoming' | 'cancelled';
+  status: 'upcoming' | 'cancelled' | 'completed' | 'noShow';
   note?: string;
   cancellationReason?: string;
   cancelledBy?: string;
@@ -145,8 +163,19 @@ export interface SerializedBookingEvent {
   id: string;
   bookingId: string;
   actorId: string;
-  eventType: 'bookingCreated' | 'bookingCancelled' | 'bookingRescheduled';
-  lifecycleAction: 'created' | 'rebooked' | 'cancelled' | 'rescheduled';
+  eventType:
+    | 'bookingCreated'
+    | 'bookingCancelled'
+    | 'bookingRescheduled'
+    | 'bookingCompleted'
+    | 'bookingNoShow';
+  lifecycleAction:
+    | 'created'
+    | 'rebooked'
+    | 'cancelled'
+    | 'rescheduled'
+    | 'completed'
+    | 'noShow';
   rebooked: boolean;
   occurredAt: string;
   reason: string | null;
@@ -167,6 +196,11 @@ export interface RescheduleBookingResponse {
   booking: SerializedBooking;
   cancelledOriginalId: string;
   events: SerializedBookingEvent[];
+}
+
+export interface UpdateBookingOutcomeResponse {
+  booking: SerializedBooking;
+  event: SerializedBookingEvent;
 }
 
 export interface BookingTransactionContext {
@@ -1224,6 +1258,157 @@ export async function executeRescheduleBooking(
         serializeBookingEvent(rescheduleEventPayload),
         serializeBookingEvent(createdEventPayload),
       ],
+    };
+  });
+}
+
+export async function executeUpdateBookingOutcome(
+  store: TransactionalBookingStore,
+  input: UpdateBookingOutcomeInput,
+  clock: () => Date = () => new Date(),
+): Promise<UpdateBookingOutcomeResponse> {
+  const callerUid = input.callerUid?.trim() ?? '';
+  if (!callerUid) {
+    throw new BookingFunctionError(
+      'unauthenticated',
+      'Authentication is required to update a booking outcome.',
+    );
+  }
+
+  if (typeof input.bookingId !== 'string' || !input.bookingId.trim()) {
+    throw new BookingFunctionError(
+      'invalid-argument',
+      'Booking ID is required.',
+    );
+  }
+  const bookingId = input.bookingId.trim();
+
+  if (input.outcome !== 'completed' && input.outcome !== 'noShow') {
+    throw new BookingFunctionError(
+      'invalid-argument',
+      'Outcome must be completed or noShow.',
+    );
+  }
+  const outcome = input.outcome;
+  const resolvedReason = parseOptionalText(
+    input.reason,
+    'Outcome reason',
+    MAX_NOTE_LENGTH,
+  );
+  if (outcome === 'noShow' && !resolvedReason) {
+    throw new BookingFunctionError(
+      'invalid-argument',
+      'A reason is required for no-show.',
+    );
+  }
+
+  return store.runTransaction(async (tx) => {
+    const now = clock();
+
+    const callerUser = await tx.getUser(callerUid);
+    if (!callerUser || callerUser.role !== 'tutor') {
+      throw new BookingFunctionError(
+        'permission-denied',
+        'Only authenticated tutors can finalize sessions.',
+      );
+    }
+
+    const existing = await tx.getBooking(bookingId);
+    if (!existing) {
+      throw new BookingFunctionError('not-found', 'Booking not found.');
+    }
+
+    const studentId =
+      typeof existing.studentId === 'string' ? existing.studentId : '';
+    const tutorId =
+      typeof existing.tutorId === 'string' ? existing.tutorId : '';
+    if (tutorId !== callerUid) {
+      throw new BookingFunctionError(
+        'permission-denied',
+        'Booking was not found for this tutor.',
+      );
+    }
+
+    if (existing.status !== 'upcoming') {
+      throw new BookingFunctionError(
+        'failed-precondition',
+        'Only upcoming bookings can be updated.',
+      );
+    }
+
+    const startAt = coerceStoredDate(existing.startAt, 'startAt');
+    const endAt = coerceStoredDate(existing.endAt, 'endAt');
+    if (endAt.getTime() > now.getTime()) {
+      throw new BookingFunctionError(
+        'failed-precondition',
+        'A session can only be finalized after it ends.',
+      );
+    }
+
+    const existingGuard = await tx.getStudentGuard(studentId);
+    const activeStudentBookings = await tx.getActiveStudentBookings(studentId);
+    const remainingUpcoming = activeStudentBookings.filter(
+      (item) =>
+        item.id !== bookingId &&
+        item.status === 'upcoming' &&
+        item.startAt.getTime() > now.getTime(),
+    ).length;
+
+    const updatedPayload: BookingRecordPayload = {
+      id: bookingId,
+      studentId,
+      tutorId,
+      subject:
+        typeof existing.subject === 'string' ? existing.subject : 'Session',
+      startAt,
+      endAt,
+      sessionMinutes:
+        typeof existing.sessionMinutes === 'number'
+          ? existing.sessionMinutes
+          : 60,
+      tutorNameSnapshot:
+        typeof existing.tutorNameSnapshot === 'string' &&
+        existing.tutorNameSnapshot.trim()
+          ? existing.tutorNameSnapshot.trim()
+          : 'Unknown user',
+      hourlyRateSnapshot:
+        typeof existing.hourlyRateSnapshot === 'number'
+          ? existing.hourlyRateSnapshot
+          : 0,
+      currencySnapshot:
+        typeof existing.currencySnapshot === 'string'
+          ? existing.currencySnapshot
+          : 'BDT',
+      status: outcome,
+      note: typeof existing.note === 'string' ? existing.note : null,
+    };
+
+    const eventType =
+      outcome === 'completed' ? 'bookingCompleted' : 'bookingNoShow';
+    const eventId = `${eventType}_${bookingId}_${now.getTime() * 1000}_${randomUUID().slice(0, 8)}`;
+    const eventPayload: BookingEventRecordPayload = {
+      id: eventId,
+      bookingId,
+      actorId: callerUid,
+      eventType,
+      lifecycleAction: outcome,
+      rebooked: false,
+      occurredAt: now,
+      reason: resolvedReason,
+    };
+
+    tx.setBooking(bookingId, updatedPayload);
+    tx.createBookingEvent(eventId, eventPayload);
+    tx.setStudentGuard(studentId, {
+      studentId,
+      version: (existingGuard?.version ?? 0) + 1,
+      activeUpcomingCount: remainingUpcoming,
+      lastMutationBookingId: bookingId,
+    });
+
+    return {
+      booking: serializeBooking(updatedPayload),
+      event: serializeBookingEvent(eventPayload),
     };
   });
 }

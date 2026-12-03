@@ -17,7 +17,7 @@
     {"id":"TUT-013","title":"Implement upcoming and past student bookings","epic":"EP-06","dependencies":"TUT-011","status":"In Progress","path":"tickets/TUT-013.md"},
     {"id":"TUT-014","title":"Implement cancellation and atomic rescheduling","epic":"EP-06","dependencies":"TUT-013, TUT-011, TUT-012","status":"In Progress","path":"tickets/TUT-014.md"},
     {"id":"TUT-015","title":"Implement tutor daily and weekly schedule","epic":"EP-07","dependencies":"TUT-011","status":"In Progress","path":"tickets/TUT-015.md"},
-    {"id":"TUT-016","title":"Implement completed, no-show, and tutor cancellation actions","epic":"EP-07","dependencies":"TUT-015","status":"Draft","path":"tickets/TUT-016.md"},
+    {"id":"TUT-016","title":"Implement completed, no-show, and tutor cancellation actions","epic":"EP-07","dependencies":"TUT-015","status":"In Progress","path":"tickets/TUT-016.md"},
     {"id":"TUT-017","title":"Implement Firestore security rules and emulator tests","epic":"EP-08","dependencies":"TUT-004, TUT-011","status":"Draft","path":"tickets/TUT-017.md"},
     {"id":"TUT-018","title":"Implement real-time stream lifecycle","epic":"EP-08","dependencies":"TUT-006, TUT-011","status":"Draft","path":"tickets/TUT-018.md"},
     {"id":"TUT-019","title":"Run integration and edge-case test suite","epic":"EP-08","dependencies":"TUT-007 through TUT-018, TUT-034","status":"Draft","path":"tickets/TUT-019.md"},

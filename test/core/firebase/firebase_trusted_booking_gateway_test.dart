@@ -312,5 +312,137 @@ void main() {
         'replacementStartAtIso': '2026-06-02T03:00:00.000Z',
       });
     });
+
+    test(
+      'dispatches updateBookingOutcome callable for completed and noShow',
+      () async {
+        final requestedUris = <String>[];
+        final payloads = <Map<String, dynamic>>[];
+
+        final gateway = FirebaseTrustedBookingGateway(
+          app: _FakeFirebaseApp(),
+          auth: _FakeFirebaseAuth(
+            _FakeUser(uid: 'tutor-1', token: 'jwt-tutor'),
+          ),
+          emulatorOrigin: '',
+          httpInvoker: ({required uri, required headers, required body}) async {
+            requestedUris.add(uri.toString());
+            final decoded = Map<String, dynamic>.from(jsonDecode(body) as Map);
+            final data = Map<String, dynamic>.from(decoded['data'] as Map);
+            payloads.add(data);
+
+            return CallableHttpResponse(
+              statusCode: 200,
+              body: jsonEncode({
+                'result': {
+                  'booking': {
+                    'id': 'tutor-1_slot',
+                    'studentId': 'student-1',
+                    'tutorId': 'tutor-1',
+                    'subject': 'Algorithms',
+                    'startAt': '2026-06-01T03:00:00.000Z',
+                    'endAt': '2026-06-01T04:00:00.000Z',
+                    'sessionMinutes': 60,
+                    'tutorNameSnapshot': 'Dr. Nadia Rahman',
+                    'hourlyRateSnapshot': 45,
+                    'currencySnapshot': 'USD',
+                    'status': data['outcome'],
+                  },
+                },
+              }),
+            );
+          },
+        );
+
+        final completed = await gateway.finalizeBookingOutcome(
+          bookingId: 'tutor-1_slot',
+          status: BookingStatus.completed,
+        );
+        expect(completed.status, BookingStatus.completed);
+
+        final noShow = await gateway.finalizeBookingOutcome(
+          bookingId: 'tutor-1_slot',
+          status: BookingStatus.noShow,
+          reason: 'Student absent',
+        );
+        expect(noShow.status, BookingStatus.noShow);
+
+        expect(requestedUris, [
+          'https://asia-south1-tutortime-dev-1234.cloudfunctions.net/updateBookingOutcome',
+          'https://asia-south1-tutortime-dev-1234.cloudfunctions.net/updateBookingOutcome',
+        ]);
+        expect(payloads[0], {
+          'bookingId': 'tutor-1_slot',
+          'outcome': 'completed',
+        });
+        expect(payloads[1], {
+          'bookingId': 'tutor-1_slot',
+          'outcome': 'noShow',
+          'reason': 'Student absent',
+        });
+      },
+    );
+
+    test('dispatches updateBookingOutcome callable for completed and noShow', () async {
+      final requestedUris = <String>[];
+      final payloads = <Map<String, dynamic>>[];
+
+      final gateway = FirebaseTrustedBookingGateway(
+        app: _FakeFirebaseApp(),
+        auth: _FakeFirebaseAuth(_FakeUser(uid: 'tutor-1', token: 'jwt-tutor')),
+        emulatorOrigin: '',
+        httpInvoker: ({required uri, required headers, required body}) async {
+          requestedUris.add(uri.toString());
+          final decoded = Map<String, dynamic>.from(jsonDecode(body) as Map);
+          final data = Map<String, dynamic>.from(decoded['data'] as Map);
+          payloads.add(data);
+
+          return CallableHttpResponse(
+            statusCode: 200,
+            body: jsonEncode({
+              'result': {
+                'booking': {
+                  'id': 'tutor-1_slot',
+                  'studentId': 'student-1',
+                  'tutorId': 'tutor-1',
+                  'subject': 'Algorithms',
+                  'startAt': '2026-06-01T03:00:00.000Z',
+                  'endAt': '2026-06-01T04:00:00.000Z',
+                  'sessionMinutes': 60,
+                  'tutorNameSnapshot': 'Dr. Nadia Rahman',
+                  'hourlyRateSnapshot': 45,
+                  'currencySnapshot': 'USD',
+                  'status': data['outcome'],
+                },
+              },
+            }),
+          );
+        },
+      );
+
+      final completed = await gateway.finalizeBookingOutcome(
+        bookingId: 'tutor-1_slot',
+        status: BookingStatus.completed,
+      );
+      expect(completed.status, BookingStatus.completed);
+
+      final noShow = await gateway.finalizeBookingOutcome(
+        bookingId: 'tutor-1_slot',
+        status: BookingStatus.noShow,
+        reason: 'Student absent',
+      );
+      expect(noShow.status, BookingStatus.noShow);
+
+      expect(requestedUris, [
+        'https://asia-south1-tutortime-dev-1234.cloudfunctions.net/updateBookingOutcome',
+        'https://asia-south1-tutortime-dev-1234.cloudfunctions.net/updateBookingOutcome',
+      ]);
+      expect(payloads[0], {'bookingId': 'tutor-1_slot', 'outcome': 'completed'});
+      expect(payloads[1], {
+        'bookingId': 'tutor-1_slot',
+        'outcome': 'noShow',
+        'reason': 'Student absent',
+      });
+    });
   });
 }
