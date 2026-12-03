@@ -12,6 +12,7 @@ import {
   executeCancelBooking,
   executeCreateBooking,
   executeRescheduleBooking,
+  executeUpdateBookingOutcome,
   type ActiveStudentBookingRecord,
   type AvailabilityIntervalRecord,
   type BookingEventRecordPayload,
@@ -402,6 +403,19 @@ export const rescheduleBooking = onCall(
         bookingId: payload.bookingId,
         replacementStartAtIso: payload.replacementStartAtIso,
         note: payload.note,
+      }),
+    ),
+);
+
+export const updateBookingOutcome = onCall(
+  { region: 'asia-south1' },
+  (request) =>
+    runBookingCallable(request, (store, callerUid, payload) =>
+      executeUpdateBookingOutcome(store, {
+        callerUid,
+        bookingId: payload.bookingId,
+        outcome: payload.outcome,
+        reason: payload.reason,
       }),
     ),
 );

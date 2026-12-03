@@ -7,6 +7,7 @@ import {
   executeCancelBooking,
   executeCreateBooking,
   executeRescheduleBooking,
+  executeUpdateBookingOutcome,
   type ActiveStudentBookingRecord,
   type BookingEventRecordPayload,
   type BookingRecordPayload,
@@ -921,4 +922,105 @@ test('reschedules atomically and leaves original active if replacement fails', a
   assert.equal(rescheduled.events[0].eventType, 'bookingRescheduled');
   assert.equal(rescheduled.events[1].eventType, 'bookingCreated');
   assert.equal(store.studentGuards.get('student_1')?.activeUpcomingCount, 1);
+});
+
+test('marks ended session as completed only for owning tutor and appends immutable event', async () => {
+  const store = createSeededStore();
+  addSecondTutor(store, 60);
+  const created = await executeCreateBooking(
+    store,
+    { callerUid: 'student_1', tutorId: 'tutor_1', startAtIso: '2026-06-01T03:00:00.000Z' },
+    () => new Date('2026-06-01T00:00:00.000Z'),
+  );
+
+  // Reject before session ends (03:59Z < 04:00Z endAt).
+  await assert.rejects(
+    () =>
+      executeUpdateBookingOutcome(
+        store,
+        { callerUid: 'tutor_1', bookingId: created.booking.id, outcome: 'completed' },
+        () => new Date('2026-06-01T03:59:00.000Z'),
+      ),
+    (err: unknown) =>
+      err instanceof BookingFunctionError && err.code === 'failed-precondition',
+  );
+
+  // Reject other tutor / student.
+  await assert.rejects(
+    () =>
+      executeUpdateBookingOutcome(
+        store,
+        { callerUid: 'tutor_2', bookingId: created.booking.id, outcome: 'completed' },
+        () => new Date('2026-06-01T04:05:00.000Z'),
+      ),
+    (err: unknown) =>
+      err instanceof BookingFunctionError && err.code === 'permission-denied',
+  );
+  await assert.rejects(
+    () =>
+      executeUpdateBookingOutcome(
+        store,
+        { callerUid: 'student_1', bookingId: created.booking.id, outcome: 'completed' },
+        () => new Date('2026-06-01T04:05:00.000Z'),
+      ),
+    (err: unknown) =>
+      err instanceof BookingFunctionError && err.code === 'permission-denied',
+  );
+
+  // Owning tutor succeeds after endAt.
+  const finalized = await executeUpdateBookingOutcome(
+    store,
+    { callerUid: 'tutor_1', bookingId: created.booking.id, outcome: 'completed' },
+    () => new Date('2026-06-01T04:00:00.000Z'),
+  );
+  assert.equal(finalized.booking.status, 'completed');
+  assert.equal(finalized.event.eventType, 'bookingCompleted');
+  assert.equal(store.bookings.get(created.booking.id)?.status, 'completed');
+  assert.equal(store.studentGuards.get('student_1')?.activeUpcomingCount, 0);
+
+  // Second transition from completed is rejected.
+  await assert.rejects(
+    () =>
+      executeUpdateBookingOutcome(
+        store,
+        { callerUid: 'tutor_1', bookingId: created.booking.id, outcome: 'noShow', reason: 'Late retry' },
+        () => new Date('2026-06-01T04:10:00.000Z'),
+      ),
+    (err: unknown) =>
+      err instanceof BookingFunctionError && err.code === 'failed-precondition',
+  );
+});
+
+test('marks ended session as noShow with mandatory reason', async () => {
+  const store = createSeededStore();
+  const created = await executeCreateBooking(
+    store,
+    { callerUid: 'student_1', tutorId: 'tutor_1', startAtIso: '2026-06-01T03:00:00.000Z' },
+    () => new Date('2026-06-01T00:00:00.000Z'),
+  );
+
+  await assert.rejects(
+    () =>
+      executeUpdateBookingOutcome(
+        store,
+        { callerUid: 'tutor_1', bookingId: created.booking.id, outcome: 'noShow', reason: '   ' },
+        () => new Date('2026-06-01T04:10:00.000Z'),
+      ),
+    (err: unknown) =>
+      err instanceof BookingFunctionError && err.code === 'invalid-argument',
+  );
+
+  const finalized = await executeUpdateBookingOutcome(
+    store,
+    {
+      callerUid: 'tutor_1',
+      bookingId: created.booking.id,
+      outcome: 'noShow',
+      reason: 'Student did not join',
+    },
+    () => new Date('2026-06-01T04:10:00.000Z'),
+  );
+  assert.equal(finalized.booking.status, 'noShow');
+  assert.equal(finalized.event.eventType, 'bookingNoShow');
+  assert.equal(finalized.event.reason, 'Student did not join');
 });

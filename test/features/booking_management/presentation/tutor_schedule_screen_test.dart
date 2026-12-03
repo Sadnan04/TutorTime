@@ -7,11 +7,13 @@ import 'package:tutortime/core/data/repositories/in_memory_booking_repository.da
 import 'package:tutortime/core/data/repositories/in_memory_tutor_repository.dart';
 import 'package:tutortime/core/domain/booking.dart';
 import 'package:tutortime/core/domain/booking_event.dart';
+import 'package:tutortime/core/domain/booking_event_type.dart';
 import 'package:tutortime/core/domain/booking_status.dart';
 import 'package:tutortime/core/domain/repositories/booking_repository.dart';
 import 'package:tutortime/core/providers/booking_provider.dart';
 import 'package:tutortime/core/providers/booking_scope.dart';
 import 'package:tutortime/features/booking/domain/booking_service.dart';
+import 'package:tutortime/features/booking_management/presentation/screens/booking_details_screen.dart';
 import 'package:tutortime/features/booking_management/presentation/screens/tutor_schedule_screen.dart';
 
 class _ErrorOnceTutorRepo implements BookingRepository {
@@ -102,9 +104,27 @@ void main() {
     );
   });
 
-  Widget createTestWidget() {
-    return MaterialApp(
-      home: TutorScheduleScreen(repository: repository, tutorId: 'tutor-001'),
+  Widget createTestWidget({DateTime Function()? clock}) {
+    final effectiveClock =
+        clock ?? () => testBooking.endAt.add(const Duration(minutes: 10));
+    final provider = BookingProvider(
+      bookingRepository: repository,
+      clock: effectiveClock,
+      bookingService: BookingService(
+        bookingRepository: repository,
+        availabilityRepository: InMemoryAvailabilityRepository(),
+        tutorRepository: InMemoryTutorRepository(),
+        tutorNames: const {'tutor-001': 'Test Tutor'},
+        clock: effectiveClock,
+      ),
+      initialStudentNames: const {'student-001': 'Student One'},
+    );
+    addTearDown(provider.dispose);
+    return BookingScope(
+      notifier: provider,
+      child: MaterialApp(
+        home: TutorScheduleScreen(tutorId: 'tutor-001', clock: effectiveClock),
+      ),
     );
   }
 
@@ -145,25 +165,63 @@ void main() {
     expect(find.text('Flutter'), findsOneWidget);
   });
 
-  testWidgets('confirms completed session action', (tester) async {
-    await tester.pumpWidget(createTestWidget());
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('Completed'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Mark as Completed?'), findsOneWidget);
-
-    await tester.tap(find.text('Confirm'));
+  testWidgets('disables Completed and No-show before session ends', (
+    tester,
+  ) async {
+    final beforeEnd = testBooking.startAt.subtract(const Duration(hours: 1));
+    await tester.pumpWidget(createTestWidget(clock: () => beforeEnd));
     await tester.pumpAndSettle();
 
     expect(
-      find.text('Prototype only: Completed was not saved.'),
+      find.text(
+        'Completed and No-show become available after the session ends.',
+      ),
       findsOneWidget,
     );
+    final completedButton = tester.widget<OutlinedButton>(
+      find.ancestor(
+        of: find.text('Completed'),
+        matching: find.byType(OutlinedButton),
+      ),
+    );
+    final noShowButton = tester.widget<OutlinedButton>(
+      find.ancestor(
+        of: find.text('No-show'),
+        matching: find.byType(OutlinedButton),
+      ),
+    );
+    expect(completedButton.onPressed, isNull);
+    expect(noShowButton.onPressed, isNull);
   });
 
-  testWidgets('confirms no-show session action', (tester) async {
+  testWidgets(
+    'confirms completed session action and persists status and event',
+    (tester) async {
+      await tester.pumpWidget(createTestWidget());
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Completed'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Mark as Completed?'), findsOneWidget);
+
+      await tester.tap(find.text('Confirm'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Session marked as Completed.'), findsOneWidget);
+      final saved = await repository.getBookingById(testBooking.id);
+      expect(saved?.status, BookingStatus.completed);
+      final events = await repository.getBookingEvents(testBooking.id);
+      expect(
+        events.any((e) => e.eventType == BookingEventType.bookingCompleted),
+        isTrue,
+      );
+    },
+  );
+
+  testWidgets('confirms no-show session action and persists status and event', (
+    tester,
+  ) async {
     await tester.pumpWidget(createTestWidget());
     await tester.pumpAndSettle();
 
@@ -175,39 +233,73 @@ void main() {
     await tester.tap(find.text('Confirm'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Prototype only: No-show was not saved.'), findsOneWidget);
-  });
-  testWidgets('requires a cancellation reason and confirms cancellation', (
-    tester,
-  ) async {
-    await tester.pumpWidget(createTestWidget());
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('Cancel session'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Required cancellation reason'), findsOneWidget);
-
-    await tester.tap(find.text('Continue'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Cancel session'), findsNWidgets(2));
-
-    await tester.enterText(find.byType(TextField), 'Schedule conflict');
-    await tester.tap(find.text('Continue'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Confirm cancellation'), findsOneWidget);
-    expect(find.textContaining('Schedule conflict'), findsOneWidget);
-
-    await tester.tap(find.text('Confirm'));
-    await tester.pumpAndSettle();
-
+    expect(find.text('Session marked as No-show.'), findsOneWidget);
+    final saved = await repository.getBookingById(testBooking.id);
+    expect(saved?.status, BookingStatus.noShow);
+    final events = await repository.getBookingEvents(testBooking.id);
     expect(
-      find.text('Prototype only: cancellation was not saved.'),
-      findsOneWidget,
+      events.any(
+        (e) =>
+            e.eventType == BookingEventType.bookingNoShow &&
+            e.reason == 'Student did not attend',
+      ),
+      isTrue,
     );
   });
+  testWidgets(
+    'requires a cancellation reason, persists tutor cancellation, and shows reason to student',
+    (tester) async {
+      await tester.pumpWidget(createTestWidget());
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Cancel session'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Required cancellation reason'), findsOneWidget);
+
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Cancel session'), findsNWidgets(2));
+
+      await tester.enterText(find.byType(TextField), 'Schedule conflict');
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Confirm cancellation'), findsOneWidget);
+      expect(find.textContaining('Schedule conflict'), findsOneWidget);
+
+      await tester.tap(find.text('Confirm'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Session cancelled.'), findsOneWidget);
+      final saved = await repository.getBookingById(testBooking.id);
+      expect(saved?.status, BookingStatus.cancelled);
+      final events = await repository.getBookingEvents(testBooking.id);
+      expect(
+        events.any(
+          (e) =>
+              e.eventType == BookingEventType.bookingCancelled &&
+              e.reason == 'Schedule conflict',
+        ),
+        isTrue,
+      );
+
+      // Verify student BookingDetailsScreen renders the retained tutor reason.
+      await tester.pumpWidget(
+        MaterialApp(
+          home: BookingDetailsScreen(booking: saved!, repository: repository),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Tutor cancellation note: Schedule conflict'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Reason: Schedule conflict'), findsOneWidget);
+    },
+  );
 
   testWidgets(
     'displays student notes, Unknown user for missing students, range navigation, and live updates',

@@ -19,6 +19,7 @@ class _SpyTrustedBookingGateway implements TrustedBookingGateway {
   int calls = 0;
   int cancelCalls = 0;
   int rescheduleCalls = 0;
+  int outcomeCalls = 0;
   String? lastStudentId;
   String? lastTutorId;
   String? lastBookingId;
@@ -26,6 +27,7 @@ class _SpyTrustedBookingGateway implements TrustedBookingGateway {
   String? lastSubject;
   String? lastNote;
   String? lastReason;
+  BookingStatus? lastOutcomeStatus;
 
   @override
   Future<Booking> createBooking({
@@ -65,6 +67,19 @@ class _SpyTrustedBookingGateway implements TrustedBookingGateway {
     lastBookingId = bookingId;
     lastStartAt = replacementStartAt;
     lastNote = note;
+    return result();
+  }
+
+  @override
+  Future<Booking> finalizeBookingOutcome({
+    required String bookingId,
+    required BookingStatus status,
+    String? reason,
+  }) async {
+    outcomeCalls += 1;
+    lastBookingId = bookingId;
+    lastOutcomeStatus = status;
+    lastReason = reason;
     return result();
   }
 }
@@ -597,6 +612,22 @@ void main() {
       expect(gateway.rescheduleCalls, 1);
       expect(gateway.lastBookingId, remoteBooking.id);
       expect(gateway.lastStartAt, fixture.secondSlot.toUtc());
+
+      await remoteService.markCompleted(
+        bookingId: remoteBooking.id,
+        tutorId: 'tutor-1',
+      );
+      expect(gateway.outcomeCalls, 1);
+      expect(gateway.lastOutcomeStatus, BookingStatus.completed);
+
+      await remoteService.markNoShow(
+        bookingId: remoteBooking.id,
+        tutorId: 'tutor-1',
+        reason: 'Student absent',
+      );
+      expect(gateway.outcomeCalls, 2);
+      expect(gateway.lastOutcomeStatus, BookingStatus.noShow);
+      expect(gateway.lastReason, 'Student absent');
     });
   });
 }

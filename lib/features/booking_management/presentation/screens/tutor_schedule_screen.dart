@@ -19,12 +19,14 @@ class TutorScheduleScreen extends StatefulWidget {
     this.tutorId,
     this.studentNames,
     this.initialDate,
+    this.clock,
   });
 
   final BookingRepository? repository;
   final String? tutorId;
   final Map<String, String>? studentNames;
   final DateTime? initialDate;
+  final DateTime Function()? clock;
 
   @override
   State<TutorScheduleScreen> createState() => _TutorScheduleScreenState();
@@ -33,6 +35,8 @@ class TutorScheduleScreen extends StatefulWidget {
 class _TutorScheduleScreenState extends State<TutorScheduleScreen> {
   late DateTime _selectedDate;
   bool _weekView = false;
+  bool _isMutating = false;
+  String? _actionError;
 
   BookingProvider? _boundProvider;
   String? _providerTutorId;
@@ -242,6 +246,52 @@ class _TutorScheduleScreenState extends State<TutorScheduleScreen> {
     return 'Unknown user';
   }
 
+  Future<void> _runTutorMutation({
+    required Future<void> Function(BookingProvider provider, String tutorId)
+    action,
+    required String successMessage,
+  }) async {
+    final bookingProvider = BookingScope.maybeOf(context);
+    if (bookingProvider == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Booking service unavailable to save changes.'),
+        ),
+      );
+      return;
+    }
+
+    final tutorId = _resolveTutorId();
+    if (tutorId.isEmpty) {
+      setState(() {
+        _actionError =
+            'Please sign in with a tutor account to update bookings.';
+      });
+      return;
+    }
+
+    setState(() {
+      _isMutating = true;
+      _actionError = null;
+    });
+
+    try {
+      await action(bookingProvider, tutorId);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(successMessage)));
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _actionError = error.toString().replaceFirst('Bad state: ', '');
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _isMutating = false);
+      }
+    }
+  }
+
   Future<void> _showStatusConfirmation(
     Booking booking,
     BookingStatus status,
@@ -254,8 +304,7 @@ class _TutorScheduleScreenState extends State<TutorScheduleScreen> {
         title: Text('Mark as $action?'),
         content: Text(
           'Mark ${booking.subject} with ${_studentName(booking.studentId)} '
-          'as $action?\n\n'
-          'Prototype only. No booking changes will be saved.',
+          'as $action?',
         ),
         actions: [
           TextButton(
@@ -270,11 +319,24 @@ class _TutorScheduleScreenState extends State<TutorScheduleScreen> {
       ),
     );
 
-    if (confirmed == true && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Prototype only: $action was not saved.')),
-      );
-    }
+    if (confirmed != true || !mounted) return;
+
+    await _runTutorMutation(
+      action: (provider, tutorId) {
+        if (status == BookingStatus.completed) {
+          return provider.markCompleted(
+            bookingId: booking.id,
+            tutorId: tutorId,
+          );
+        }
+        return provider.markNoShow(
+          bookingId: booking.id,
+          tutorId: tutorId,
+          reason: 'Student did not attend',
+        );
+      },
+      successMessage: 'Session marked as $action.',
+    );
   }
 
   Future<void> _showCancellationDialog(Booking booking) async {
@@ -294,7 +356,7 @@ class _TutorScheduleScreenState extends State<TutorScheduleScreen> {
         title: const Text('Confirm cancellation'),
         content: Text(
           'Reason: $reason\n\n'
-          'Prototype only. No booking changes will be saved.',
+          'Confirm cancelling this session?',
         ),
         actions: [
           TextButton(
@@ -309,13 +371,16 @@ class _TutorScheduleScreenState extends State<TutorScheduleScreen> {
       ),
     );
 
-    if (confirmed == true && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Prototype only: cancellation was not saved.'),
-        ),
-      );
-    }
+    if (confirmed != true || !mounted) return;
+
+    await _runTutorMutation(
+      action: (provider, tutorId) => provider.cancelByTutor(
+        bookingId: booking.id,
+        tutorId: tutorId,
+        reason: reason,
+      ),
+      successMessage: 'Session cancelled.',
+    );
   }
 
   @override
@@ -434,6 +499,37 @@ class _TutorScheduleScreenState extends State<TutorScheduleScreen> {
               isLoadingMore: isLoadingMore,
             ),
           ),
+          if (_actionError != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.md,
+                0,
+                AppSpacing.md,
+                AppSpacing.md,
+              ),
+              child: Card(
+                color: theme.colorScheme.errorContainer,
+                child: Padding(
+                  padding: const EdgeInsets.all(AppSpacing.md),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          _actionError!,
+                          style: TextStyle(
+                            color: theme.colorScheme.onErrorContainer,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: () => setState(() => _actionError = null),
+                        icon: const Icon(Icons.close),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -577,30 +673,57 @@ class _TutorScheduleScreenState extends State<TutorScheduleScreen> {
                     spacing: AppSpacing.sm,
                     runSpacing: AppSpacing.sm,
                     children: [
-                      OutlinedButton(
-                        onPressed: () => _showStatusConfirmation(
-                          booking,
-                          BookingStatus.completed,
-                        ),
-                        child: const Text('Completed'),
-                      ),
-                      OutlinedButton(
-                        onPressed: () => _showStatusConfirmation(
-                          booking,
-                          BookingStatus.noShow,
-                        ),
-                        child: const Text('No-show'),
-                      ),
-                      TextButton(
-                        onPressed: () => _showCancellationDialog(booking),
-                        child: const Text('Cancel session'),
+                      Builder(
+                        builder: (context) {
+                          final nowUtc = (widget.clock ?? DateTime.now)()
+                              .toUtc();
+                          final canFinalizeOutcome = !booking.endAt
+                              .toUtc()
+                              .isAfter(nowUtc);
+                          return Wrap(
+                            spacing: AppSpacing.sm,
+                            runSpacing: AppSpacing.sm,
+                            children: [
+                              OutlinedButton(
+                                onPressed: (_isMutating || !canFinalizeOutcome)
+                                    ? null
+                                    : () => _showStatusConfirmation(
+                                        booking,
+                                        BookingStatus.completed,
+                                      ),
+                                child: const Text('Completed'),
+                              ),
+                              OutlinedButton(
+                                onPressed: (_isMutating || !canFinalizeOutcome)
+                                    ? null
+                                    : () => _showStatusConfirmation(
+                                        booking,
+                                        BookingStatus.noShow,
+                                      ),
+                                child: const Text('No-show'),
+                              ),
+                              TextButton(
+                                onPressed: _isMutating
+                                    ? null
+                                    : () => _showCancellationDialog(booking),
+                                child: const Text('Cancel session'),
+                              ),
+                            ],
+                          );
+                        },
                       ),
                     ],
                   ),
-                  Text(
-                    'Prototype actions only. Changes are not saved.',
-                    style: theme.textTheme.bodySmall,
-                  ),
+                  if ((widget.clock ?? DateTime.now)().toUtc().isBefore(
+                    booking.endAt.toUtc(),
+                  ))
+                    Padding(
+                      padding: const EdgeInsets.only(top: AppSpacing.xs),
+                      child: Text(
+                        'Completed and No-show become available after the session ends.',
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ),
                 ],
               ],
             ),

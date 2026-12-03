@@ -1,4 +1,5 @@
 import '../../../core/domain/booking.dart';
+import '../../../core/domain/booking_status.dart';
 
 /// Raised when a booking slot is already held by an active booking.
 class BookingConflictException extends StateError {
@@ -24,5 +25,12 @@ abstract interface class TrustedBookingGateway {
     required String bookingId,
     required DateTime replacementStartAt,
     String? note,
+  });
+
+  /// Finalizes an ended booking with status Completed or No-show.
+  Future<Booking> finalizeBookingOutcome({
+    required String bookingId,
+    required BookingStatus status,
+    String? reason,
   });
 }

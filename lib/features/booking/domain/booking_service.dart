@@ -440,6 +440,19 @@ class BookingService {
     String? reason,
   }) {
     return _serialized(() async {
+      if (tutorId.trim().isEmpty) {
+        throw StateError('A tutor must be signed in to update a booking.');
+      }
+      final gateway = trustedGateway;
+      if (gateway != null) {
+        await gateway.finalizeBookingOutcome(
+          bookingId: bookingId,
+          status: status,
+          reason: reason,
+        );
+        return;
+      }
+
       final booking = await _bookings.getBookingById(bookingId);
       if (booking == null || booking.tutorId != tutorId) {
         throw StateError('Booking was not found for this tutor.');

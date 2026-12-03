@@ -52,6 +52,15 @@ class _ConflictGateway implements TrustedBookingGateway {
   }) {
     throw UnimplementedError();
   }
+
+  @override
+  Future<Booking> finalizeBookingOutcome({
+    required String bookingId,
+    required BookingStatus status,
+    String? reason,
+  }) {
+    throw UnimplementedError();
+  }
 }
 
 void main() {
