@@ -1,9 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
-import '../../../../core/data/seed_data.dart';
 import '../../../../core/domain/booking.dart';
 import '../../../../core/domain/booking_status.dart';
 import '../../../../core/domain/repositories/booking_repository.dart';
+import '../../../../core/providers/auth_scope.dart';
+import '../../../../core/providers/booking_provider.dart';
+import '../../../../core/providers/booking_scope.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../widgets/booking_status_chip.dart';
 import '../widgets/cancellation_reason_dialog.dart';
@@ -11,26 +15,45 @@ import '../widgets/cancellation_reason_dialog.dart';
 class TutorScheduleScreen extends StatefulWidget {
   const TutorScheduleScreen({
     super.key,
-    required this.repository,
-    required this.tutorId,
+    this.repository,
+    this.tutorId,
+    this.studentNames,
+    this.initialDate,
   });
 
-  final BookingRepository repository;
-  final String tutorId;
+  final BookingRepository? repository;
+  final String? tutorId;
+  final Map<String, String>? studentNames;
+  final DateTime? initialDate;
 
   @override
   State<TutorScheduleScreen> createState() => _TutorScheduleScreenState();
 }
 
 class _TutorScheduleScreenState extends State<TutorScheduleScreen> {
-  late Future<List<Booking>> _bookingsFuture;
-  DateTime _selectedDate = DateUtils.dateOnly(DateTime.now());
+  late DateTime _selectedDate;
   bool _weekView = false;
+
+  BookingProvider? _boundProvider;
+  String? _providerTutorId;
+  DateTime? _providerRangeStart;
+  DateTime? _providerRangeEnd;
+
+  StreamSubscription<List<Booking>>? _localSubscription;
+  String? _localTutorId;
+  DateTime? _localRangeStart;
+  DateTime? _localRangeEnd;
+  int _localLimit = BookingProvider.defaultPageSize;
+  List<Booking> _localBookings = const [];
+  bool _isLocalLoading = false;
+  bool _isLocalLoadingMore = false;
+  String? _localErrorMessage;
+  bool _isLocalOffline = false;
 
   @override
   void initState() {
     super.initState();
-    _bookingsFuture = widget.repository.getBookingsForTutor(widget.tutorId);
+    _selectedDate = DateUtils.dateOnly(widget.initialDate ?? DateTime.now());
   }
 
   DateTime get _rangeStart {
@@ -46,20 +69,177 @@ class _TutorScheduleScreenState extends State<TutorScheduleScreen> {
         : _rangeStart.add(const Duration(days: 1));
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncSubscription();
+  }
+
+  @override
+  void dispose() {
+    unawaited(_localSubscription?.cancel());
+    _localSubscription = null;
+    super.dispose();
+  }
+
+  String _resolveTutorId() {
+    final explicit = widget.tutorId?.trim();
+    if (explicit != null && explicit.isNotEmpty) {
+      return explicit;
+    }
+    return AuthScope.maybeOf(context)?.currentUser?.id.trim() ?? '';
+  }
+
+  void _syncSubscription() {
+    final tutorId = _resolveTutorId();
+    final startUtc = _rangeStart.toUtc();
+    final endUtc = _rangeEnd.toUtc();
+    final provider = widget.repository == null
+        ? BookingScope.maybeOf(context)
+        : null;
+
+    if (provider != null) {
+      unawaited(_localSubscription?.cancel());
+      _localSubscription = null;
+      _boundProvider = provider;
+
+      if (_providerTutorId != tutorId ||
+          _providerRangeStart != startUtc ||
+          _providerRangeEnd != endUtc) {
+        _providerTutorId = tutorId;
+        _providerRangeStart = startUtc;
+        _providerRangeEnd = endUtc;
+        if (tutorId.isNotEmpty) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
+            _boundProvider?.watchTutorBookings(
+              tutorId,
+              rangeStart: startUtc,
+              rangeEnd: endUtc,
+            );
+          });
+        }
+      }
+      return;
+    }
+
+    _boundProvider = null;
+    if (widget.repository != null &&
+        (_localTutorId != tutorId ||
+            _localRangeStart != startUtc ||
+            _localRangeEnd != endUtc)) {
+      _localTutorId = tutorId;
+      _localRangeStart = startUtc;
+      _localRangeEnd = endUtc;
+      _localLimit = BookingProvider.defaultPageSize;
+      _subscribeLocal(tutorId, resetLoading: true);
+    }
+  }
+
+  void _subscribeLocal(String tutorId, {required bool resetLoading}) {
+    final repository = widget.repository;
+    if (repository == null || tutorId.isEmpty) {
+      return;
+    }
+
+    unawaited(_localSubscription?.cancel());
+    setState(() {
+      if (resetLoading) {
+        _isLocalLoading = true;
+      }
+      _localErrorMessage = null;
+      _isLocalOffline = false;
+    });
+
+    _localSubscription = repository
+        .watchBookingsForTutor(
+          tutorId,
+          rangeStartUtc: _localRangeStart,
+          rangeEndUtc: _localRangeEnd,
+          limit: _localLimit,
+        )
+        .listen(
+          (bookings) {
+            if (!mounted) return;
+            setState(() {
+              _localBookings = List<Booking>.unmodifiable(
+                bookings.where((booking) => booking.tutorId == tutorId),
+              );
+              _isLocalLoading = false;
+              _isLocalLoadingMore = false;
+              _localErrorMessage = null;
+              _isLocalOffline = false;
+            });
+          },
+          onError: (Object error) {
+            if (!mounted) return;
+            final formatted = error.toString().replaceFirst('Bad state: ', '');
+            final lower = formatted.toLowerCase();
+            final isOffline =
+                lower.contains('offline') ||
+                lower.contains('network') ||
+                lower.contains('unavailable') ||
+                lower.contains('socket');
+            setState(() {
+              _isLocalOffline = isOffline;
+              _localErrorMessage = isOffline
+                  ? 'You are currently offline. Check your connection and try again.'
+                  : 'Could not load the tutor schedule.';
+              _isLocalLoading = false;
+              _isLocalLoadingMore = false;
+            });
+          },
+        );
+  }
+
   void _changeDate(int amount) {
     setState(() {
       _selectedDate = _selectedDate.add(
         Duration(days: amount * (_weekView ? 7 : 1)),
       );
     });
+    _syncSubscription();
+  }
+
+  void _retry() {
+    final provider = _boundProvider;
+    if (provider != null) {
+      provider.retryTutorBookings();
+      return;
+    }
+    _subscribeLocal(_resolveTutorId(), resetLoading: true);
+  }
+
+  void _loadMore() {
+    final provider = _boundProvider;
+    if (provider != null) {
+      unawaited(provider.loadMoreTutorBookings());
+      return;
+    }
+    if (_isLocalLoadingMore || _localBookings.length < _localLimit) {
+      return;
+    }
+    setState(() {
+      _localLimit += BookingProvider.defaultPageSize;
+      _isLocalLoadingMore = true;
+    });
+    _subscribeLocal(_resolveTutorId(), resetLoading: false);
   }
 
   String _studentName(String studentId) {
-    return SeedData.users
-            .where((user) => user.id == studentId)
-            .map((user) => user.name)
-            .firstOrNull ??
-        'Student';
+    final trimmedId = studentId.trim();
+    if (trimmedId.isEmpty) {
+      return 'Unknown user';
+    }
+    final provider = _boundProvider;
+    if (provider != null) {
+      return provider.studentDisplayName(trimmedId);
+    }
+    final provided = widget.studentNames?[trimmedId]?.trim();
+    if (provided != null && provided.isNotEmpty) {
+      return provided;
+    }
+    return 'Unknown user';
   }
 
   Future<void> _showStatusConfirmation(
@@ -137,18 +317,54 @@ class _TutorScheduleScreenState extends State<TutorScheduleScreen> {
       );
     }
   }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final dateLabel = _weekView
         ? '${MaterialLocalizations.of(context).formatMediumDate(_rangeStart)}'
-            ' – ${MaterialLocalizations.of(context).formatMediumDate(_rangeEnd.subtract(const Duration(days: 1)))}'
+              ' – ${MaterialLocalizations.of(context).formatMediumDate(_rangeEnd.subtract(const Duration(days: 1)))}'
         : MaterialLocalizations.of(context).formatFullDate(_selectedDate);
 
+    final provider = _boundProvider;
+    final bool isLoading;
+    final String? errorText;
+    final bool isOffline;
+    final bool hasMore;
+    final bool isLoadingMore;
+    final List<Booking> rawBookings;
+
+    if (provider != null) {
+      isLoading = provider.isTutorBookingsLoading;
+      errorText = provider.tutorBookingsError;
+      isOffline = provider.isTutorBookingsOffline;
+      hasMore = provider.hasMoreTutorBookings;
+      isLoadingMore = provider.isLoadingMoreTutorBookings;
+      rawBookings = provider.tutorBookings;
+    } else if (widget.repository != null) {
+      isLoading = _isLocalLoading;
+      errorText = _localErrorMessage;
+      isOffline = _isLocalOffline;
+      hasMore = _localBookings.length >= _localLimit;
+      isLoadingMore = _isLocalLoadingMore;
+      rawBookings = _localBookings;
+    } else {
+      isLoading = false;
+      errorText = null;
+      isOffline = false;
+      hasMore = false;
+      isLoadingMore = false;
+      rawBookings = const [];
+    }
+
+    final bookings = rawBookings.where((booking) {
+      final localStart = booking.startAt.toLocal();
+      return !localStart.isBefore(_rangeStart) &&
+          localStart.isBefore(_rangeEnd);
+    }).toList()..sort((a, b) => a.startAt.compareTo(b.startAt));
+
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Tutor Schedule'),
-      ),
+      appBar: AppBar(title: const Text('Tutor Schedule')),
       body: Column(
         children: [
           Padding(
@@ -163,6 +379,7 @@ class _TutorScheduleScreenState extends State<TutorScheduleScreen> {
                   selected: {_weekView},
                   onSelectionChanged: (selection) {
                     setState(() => _weekView = selection.first);
+                    _syncSubscription();
                   },
                 ),
                 const SizedBox(height: AppSpacing.md),
@@ -195,6 +412,7 @@ class _TutorScheduleScreenState extends State<TutorScheduleScreen> {
                         );
                         if (date != null) {
                           setState(() => _selectedDate = date);
+                          _syncSubscription();
                         }
                       },
                       icon: const Icon(Icons.calendar_month_outlined),
@@ -206,140 +424,189 @@ class _TutorScheduleScreenState extends State<TutorScheduleScreen> {
             ),
           ),
           Expanded(
-            child: FutureBuilder<List<Booking>>(
-              future: _bookingsFuture,
-              builder: (context, snapshot) {
-                if (snapshot.connectionState == ConnectionState.waiting) {
-                  return const Center(child: CircularProgressIndicator());
-                }
-
-                if (snapshot.hasError) {
-                  return const Center(
-                    child: Text('Could not load the tutor schedule.'),
-                  );
-                }
-
-                final bookings = (snapshot.data ?? []).where((booking) {
-                  final date = booking.startAt.toLocal();
-                  return !date.isBefore(_rangeStart) &&
-                      date.isBefore(_rangeEnd);
-                }).toList()
-                  ..sort((a, b) => a.startAt.compareTo(b.startAt));
-
-                if (bookings.isEmpty) {
-                  return const Center(
-                    child: Padding(
-                      padding: EdgeInsets.all(AppSpacing.lg),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.event_available_outlined, size: 48),
-                          SizedBox(height: AppSpacing.md),
-                          Text('No sessions scheduled for this period.'),
-                        ],
-                      ),
-                    ),
-                  );
-                }
-
-                return ListView.separated(
-                  padding: const EdgeInsets.all(AppSpacing.md),
-                  itemCount: bookings.length,
-                  separatorBuilder: (_, _) =>
-                      const SizedBox(height: AppSpacing.sm),
-                  itemBuilder: (context, index) {
-                    final booking = bookings[index];
-                    final student = _studentName(booking.studentId);
-                    final localStart = booking.startAt.toLocal();
-                    final time = MaterialLocalizations.of(context)
-                        .formatTimeOfDay(TimeOfDay.fromDateTime(localStart));
-                    final canManage =
-                        booking.status == BookingStatus.upcoming;
-
-                    return Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(AppSpacing.md),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    booking.subject,
-                                    style: theme.textTheme.titleMedium,
-                                  ),
-                                ),
-                                BookingStatusChip(status: booking.status),
-                              ],
-                            ),
-                            const SizedBox(height: AppSpacing.sm),
-                            Text('Student: $student'),
-                            const SizedBox(height: AppSpacing.xs),
-                            if (_weekView)
-                              Padding(
-                                padding: const EdgeInsets.only(
-                                  bottom: AppSpacing.xs,
-                                ),
-                                child: Text(
-                                  MaterialLocalizations.of(context)
-                                      .formatMediumDate(localStart),
-                                  style: theme.textTheme.bodyMedium?.copyWith(
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                            Text('$time • ${booking.sessionMinutes} minutes'),
-                            const SizedBox(height: AppSpacing.sm),
-                            Text(
-                              'Booking note: Not available in the current sample data.',
-                              style: theme.textTheme.bodySmall,
-                            ),
-                            if (canManage) ...[
-                              const Divider(height: AppSpacing.lg),
-                              Wrap(
-                                spacing: AppSpacing.sm,
-                                runSpacing: AppSpacing.sm,
-                                children: [
-                                  OutlinedButton(
-                                    onPressed: () => _showStatusConfirmation(
-                                      booking,
-                                      BookingStatus.completed,
-                                    ),
-                                    child: const Text('Completed'),
-                                  ),
-                                  OutlinedButton(
-                                    onPressed: () => _showStatusConfirmation(
-                                      booking,
-                                      BookingStatus.noShow,
-                                    ),
-                                    child: const Text('No-show'),
-                                  ),
-                                  TextButton(
-                                    onPressed: () =>
-                                        _showCancellationDialog(booking),
-                                    child: const Text('Cancel session'),
-                                  ),
-                                ],
-                              ),
-                              Text(
-                                'Prototype actions only. Changes are not saved.',
-                                style: theme.textTheme.bodySmall,
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    );
-                  },
-                );
-              },
+            child: _buildScheduleBody(
+              context: context,
+              bookings: bookings,
+              isLoading: isLoading,
+              errorText: errorText,
+              isOffline: isOffline,
+              hasMore: hasMore,
+              isLoadingMore: isLoadingMore,
             ),
           ),
         ],
       ),
     );
   }
+
+  Widget _buildScheduleBody({
+    required BuildContext context,
+    required List<Booking> bookings,
+    required bool isLoading,
+    required String? errorText,
+    required bool isOffline,
+    required bool hasMore,
+    required bool isLoadingMore,
+  }) {
+    final theme = Theme.of(context);
+
+    if (isLoading && bookings.isEmpty) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    if (errorText != null && bookings.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.lg),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                isOffline ? Icons.wifi_off_rounded : Icons.error_outline,
+                size: 40,
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              Text(errorText, textAlign: TextAlign.center),
+              const SizedBox(height: AppSpacing.md),
+              OutlinedButton(onPressed: _retry, child: const Text('Try again')),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (bookings.isEmpty) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(AppSpacing.lg),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.event_available_outlined, size: 48),
+              SizedBox(height: AppSpacing.md),
+              Text('No sessions scheduled for this period.'),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final itemCount =
+        bookings.length + (hasMore ? 1 : 0) + (errorText != null ? 1 : 0);
+
+    return ListView.separated(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      itemCount: itemCount,
+      separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.sm),
+      itemBuilder: (context, index) {
+        var bookingIndex = index;
+        if (errorText != null) {
+          if (index == 0) {
+            return MaterialBanner(
+              content: Text(errorText),
+              actions: [
+                TextButton(onPressed: _retry, child: const Text('Retry')),
+              ],
+            );
+          }
+          bookingIndex -= 1;
+        }
+
+        if (bookingIndex >= bookings.length) {
+          return Center(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+              child: OutlinedButton(
+                onPressed: isLoadingMore ? null : _loadMore,
+                child: Text(isLoadingMore ? 'Loading...' : 'Load more'),
+              ),
+            ),
+          );
+        }
+
+        final booking = bookings[bookingIndex];
+        final student = _studentName(booking.studentId);
+        final localStart = booking.startAt.toLocal();
+        final time = MaterialLocalizations.of(context)
+            .formatTimeOfDay(TimeOfDay.fromDateTime(localStart));
+        final canManage = booking.status == BookingStatus.upcoming;
+        final trimmedNote = booking.note?.trim() ?? '';
+
+        return Card(
+          child: Padding(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        booking.subject,
+                        style: theme.textTheme.titleMedium,
+                      ),
+                    ),
+                    BookingStatusChip(status: booking.status),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                Text('Student: $student'),
+                const SizedBox(height: AppSpacing.xs),
+                if (_weekView)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+                    child: Text(
+                      MaterialLocalizations.of(context)
+                          .formatMediumDate(localStart),
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                Text('$time • ${booking.sessionMinutes} minutes'),
+                const SizedBox(height: AppSpacing.sm),
+                Text(
+                  trimmedNote.isNotEmpty
+                      ? 'Student note: $trimmedNote'
+                      : 'No student note provided.',
+                  style: theme.textTheme.bodySmall,
+                ),
+                if (canManage) ...[
+                  const Divider(height: AppSpacing.lg),
+                  Wrap(
+                    spacing: AppSpacing.sm,
+                    runSpacing: AppSpacing.sm,
+                    children: [
+                      OutlinedButton(
+                        onPressed: () => _showStatusConfirmation(
+                          booking,
+                          BookingStatus.completed,
+                        ),
+                        child: const Text('Completed'),
+                      ),
+                      OutlinedButton(
+                        onPressed: () => _showStatusConfirmation(
+                          booking,
+                          BookingStatus.noShow,
+                        ),
+                        child: const Text('No-show'),
+                      ),
+                      TextButton(
+                        onPressed: () => _showCancellationDialog(booking),
+                        child: const Text('Cancel session'),
+                      ),
+                    ],
+                  ),
+                  Text(
+                    'Prototype actions only. Changes are not saved.',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ],
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
 }
-
-

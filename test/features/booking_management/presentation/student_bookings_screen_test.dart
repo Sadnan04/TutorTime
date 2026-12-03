@@ -61,6 +61,19 @@ class _ErrorOnceBookingRepository implements BookingRepository {
       _inner.getBookingsForTutor(tutorId);
 
   @override
+  Stream<List<Booking>> watchBookingsForTutor(
+    String tutorId, {
+    DateTime? rangeStartUtc,
+    DateTime? rangeEndUtc,
+    int limit = 30,
+  }) => _inner.watchBookingsForTutor(
+    tutorId,
+    rangeStartUtc: rangeStartUtc,
+    rangeEndUtc: rangeEndUtc,
+    limit: limit,
+  );
+
+  @override
   Future<void> saveChanges({
     required List<Booking> bookings,
     required List<BookingEvent> events,

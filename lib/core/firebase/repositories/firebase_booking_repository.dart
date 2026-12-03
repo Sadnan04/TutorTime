@@ -129,11 +129,119 @@ class FirebaseBookingRepository implements BookingRepository {
 
     final effectiveLimit = limit <= 0 ? queryLimit : limit;
 
-    return _firestore
+    final query = _firestore
         .collection(FirestoreCollections.bookings)
         .where('studentId', isEqualTo: trimmedId)
         .orderBy('startAt', descending: true)
-        .limit(effectiveLimit)
+        .limit(effectiveLimit);
+
+    return _watchBookingsQuery(query);
+  }
+
+  @override
+  Future<List<Booking>> getBookingsForTutor(String tutorId) {
+    return runFirebaseOperation(() async {
+      final trimmedId = tutorId.trim();
+      if (trimmedId.isEmpty) {
+        return const <Booking>[];
+      }
+
+      final snapshot = await _firestore
+          .collection(FirestoreCollections.bookings)
+          .where('tutorId', isEqualTo: trimmedId)
+          .orderBy('startAt', descending: false)
+          .limit(queryLimit)
+          .get();
+
+      final bookings = snapshot.docs
+          .map(
+            (doc) => FirestoreModelConverter.bookingFromFirestore(
+              doc.data(),
+              documentId: doc.id,
+            ),
+          )
+          .toList();
+
+      return List<Booking>.unmodifiable(bookings);
+    });
+  }
+
+  @override
+  Stream<List<Booking>> watchBookingsForTutor(
+    String tutorId, {
+    DateTime? rangeStartUtc,
+    DateTime? rangeEndUtc,
+    int limit = 30,
+  }) {
+    final trimmedId = tutorId.trim();
+    if (trimmedId.isEmpty) {
+      return Stream.value(const <Booking>[]);
+    }
+
+    final effectiveLimit = limit <= 0 ? queryLimit : limit;
+    Query<Map<String, dynamic>> query = _firestore
+        .collection(FirestoreCollections.bookings)
+        .where('tutorId', isEqualTo: trimmedId);
+
+    if (rangeStartUtc != null) {
+      query = query.where(
+        'startAt',
+        isGreaterThanOrEqualTo: Timestamp.fromDate(rangeStartUtc.toUtc()),
+      );
+    }
+    if (rangeEndUtc != null) {
+      query = query.where(
+        'startAt',
+        isLessThan: Timestamp.fromDate(rangeEndUtc.toUtc()),
+      );
+    }
+
+    query = query.orderBy('startAt', descending: false).limit(effectiveLimit);
+
+    return _watchBookingsQuery(query);
+  }
+
+  /// Resolves user display names from `/users/{userId}` in chunks of 10,
+  /// defaulting missing or blank names to `'Unknown user'`.
+  Future<Map<String, String>> getUserNamesByIds(Iterable<String> userIds) {
+    return runFirebaseOperation(() async {
+      final ids = userIds
+          .map((id) => id.trim())
+          .where((id) => id.isNotEmpty)
+          .toSet()
+          .toList();
+      if (ids.isEmpty) {
+        return const <String, String>{};
+      }
+
+      final resolved = <String, String>{
+        for (final id in ids) id: 'Unknown user',
+      };
+
+      const chunkSize = 10;
+      for (var i = 0; i < ids.length; i += chunkSize) {
+        final end = i + chunkSize > ids.length ? ids.length : i + chunkSize;
+        final chunk = ids.sublist(i, end);
+        final snapshot = await _firestore
+            .collection(FirestoreCollections.users)
+            .where(FieldPath.documentId, whereIn: chunk)
+            .get();
+
+        for (final doc in snapshot.docs) {
+          final rawName = doc.data()['name'];
+          final trimmedName = rawName is String ? rawName.trim() : '';
+          if (trimmedName.isNotEmpty) {
+            resolved[doc.id] = trimmedName;
+          }
+        }
+      }
+
+      return Map<String, String>.unmodifiable(resolved);
+    });
+  }
+
+  Stream<List<Booking>> _watchBookingsQuery(Query<Map<String, dynamic>> query) {
+    return query
         .snapshots()
         .map(
           (snapshot) => List<Booking>.unmodifiable(
@@ -168,33 +276,6 @@ class FirebaseBookingRepository implements BookingRepository {
           }
           Error.throwWithStackTrace(error, stackTrace);
         });
-  }
-
-  @override
-  Future<List<Booking>> getBookingsForTutor(String tutorId) {
-    return runFirebaseOperation(() async {
-      final trimmedId = tutorId.trim();
-      if (trimmedId.isEmpty) {
-        return const <Booking>[];
-      }
-
-      final snapshot = await _firestore
-          .collection(FirestoreCollections.bookings)
-          .where('tutorId', isEqualTo: trimmedId)
-          .limit(queryLimit)
-          .get();
-
-      final bookings = snapshot.docs
-          .map(
-            (doc) => FirestoreModelConverter.bookingFromFirestore(
-              doc.data(),
-              documentId: doc.id,
-            ),
-          )
-          .toList();
-
-      return List<Booking>.unmodifiable(bookings);
-    });
   }
 
   @override

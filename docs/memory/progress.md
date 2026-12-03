@@ -156,4 +156,10 @@
   - Wired `BookingDetailsScreen` to `BookingScope` + `AuthScope`, disabled student cancellation within 2 hours of start time with inline explanation, displayed tutor cancellation notes prominently, and preserved the original booking intact if rescheduling fails.
   - Verified Cloud Function lint, build, and 19 Node unit tests (`npm run lint && npm run build && npm test`), `dart format`, `flutter analyze --no-pub` (0 issues), and `flutter test` (432 tests passed).
   - Remaining before closing `TUT-014`: live Cloud Functions / emulator smoke test and PR review/merge.
+- `TUT-015` (Implement tutor daily and weekly schedule) implemented on `feature/TUT-015-tutor-schedule`:
+  - Added optional `note` persistence on `Booking` (`BookingMapper`, `FirestoreModelConverter`, local `BookingService.createBooking`) and `watchBookingsForTutor` range-bounded queries + `getUserNamesByIds` (`'Unknown user'` fallback) on `BookingRepository`, `FirebaseBookingRepository`, and `InMemoryBookingRepository`.
+  - Extended `BookingProvider` and `AppDependencies.fromRepositories` to own/cancel/dispose live tutor schedule `snapshots()` streams (`watchTutorBookings`, `loadMoreTutorBookings`, `retryTutorBookings`) and resolve student names (`studentDisplayName`).
+  - Removed the inline `InMemoryBookingRepository` from `TutorDashboardScreen` and wired `TutorScheduleScreen` to `BookingScope` + `AuthScope` with Day/Week navigation, student note visibility, `'Unknown user'` fallbacks, loading/empty/error/offline retry states, and `'Load more'` pagination.
+  - Verified `dart format`, `flutter analyze --no-pub` (0 issues), and `flutter test` (436 tests passed).
+  - Remaining before closing `TUT-015`: live Firestore tutor range index/stream smoke test and PR review/merge.
 - Continue using a separate feature branch and reviewed pull request for each implementation ticket.
