@@ -173,6 +173,16 @@ class _FakeCollectionReference extends Fake
   }
 
   @override
+  Query<Map<String, dynamic>> orderBy(Object field, {bool descending = false}) {
+    return _FakeQuery(
+      _store,
+      _path,
+      orderByDocumentId: field == FieldPath.documentId,
+      descending: descending,
+    );
+  }
+
+  @override
   Query<Map<String, dynamic>> limit(int limit) {
     return _FakeQuery(_store, _path, limitCount: limit);
   }
@@ -190,6 +200,9 @@ class _FakeQuery extends Fake implements Query<Map<String, dynamic>> {
     this.equalsField,
     this.equalsValue,
     this.limitCount,
+    this.orderByDocumentId = false,
+    this.descending = false,
+    this.startAfterDocId,
   });
 
   final _InMemoryFirestore _store;
@@ -197,6 +210,38 @@ class _FakeQuery extends Fake implements Query<Map<String, dynamic>> {
   final String? equalsField;
   final Object? equalsValue;
   final int? limitCount;
+  final bool orderByDocumentId;
+  final bool descending;
+  final String? startAfterDocId;
+
+  @override
+  Query<Map<String, dynamic>> orderBy(Object field, {bool descending = false}) {
+    return _FakeQuery(
+      _store,
+      _path,
+      equalsField: equalsField,
+      equalsValue: equalsValue,
+      limitCount: limitCount,
+      orderByDocumentId: field == FieldPath.documentId,
+      descending: descending,
+      startAfterDocId: startAfterDocId,
+    );
+  }
+
+  @override
+  Query<Map<String, dynamic>> startAfter(Iterable<Object?> values) {
+    final cursor = values.isEmpty ? null : values.first as String?;
+    return _FakeQuery(
+      _store,
+      _path,
+      equalsField: equalsField,
+      equalsValue: equalsValue,
+      limitCount: limitCount,
+      orderByDocumentId: orderByDocumentId,
+      descending: descending,
+      startAfterDocId: cursor,
+    );
+  }
 
   @override
   Query<Map<String, dynamic>> limit(int limit) {
@@ -206,16 +251,30 @@ class _FakeQuery extends Fake implements Query<Map<String, dynamic>> {
       equalsField: equalsField,
       equalsValue: equalsValue,
       limitCount: limit,
+      orderByDocumentId: orderByDocumentId,
+      descending: descending,
+      startAfterDocId: startAfterDocId,
     );
   }
 
   @override
   Future<QuerySnapshot<Map<String, dynamic>>> get([GetOptions? options]) async {
     _store.throwIfConfigured();
-    final entries = _store.collectionData(_path).entries.where((entry) {
+    var entries = _store.collectionData(_path).entries.where((entry) {
       if (equalsField == null) return true;
       return entry.value[equalsField] == equalsValue;
-    });
+    }).toList();
+    if (orderByDocumentId) {
+      entries.sort((a, b) => a.key.compareTo(b.key));
+      if (descending) {
+        entries = entries.reversed.toList();
+      }
+    }
+    if (startAfterDocId != null) {
+      entries = entries
+          .where((entry) => entry.key.compareTo(startAfterDocId!) > 0)
+          .toList();
+    }
     final bounded = limitCount != null ? entries.take(limitCount!) : entries;
     final docs = bounded
         .map(
@@ -576,6 +635,59 @@ void main() {
         ),
         throwsArgumentError,
       );
+    });
+
+    test('paginates tutors with getTutorsPage and resolves users via getTutorUsersByIds', () async {
+      for (var i = 1; i <= 5; i++) {
+        await repository.saveTutorProfile(
+          TutorProfile(
+            userId: 'tutor-$i',
+            subjects: const ['Math'],
+            biography: 'Bio $i',
+            sessionMinutes: 60,
+            hourlyRate: 500,
+            currency: 'BDT',
+          ),
+        );
+      }
+
+      final page1 = await repository.getTutorsPage(limit: 2);
+      expect(page1.tutors.map((t) => t.userId), ['tutor-1', 'tutor-2']);
+      expect(page1.hasMore, isTrue);
+      expect(page1.nextCursor, 'tutor-2');
+
+      final page2 = await repository.getTutorsPage(
+        limit: 2,
+        startAfterTutorId: page1.nextCursor,
+      );
+      expect(page2.tutors.map((t) => t.userId), ['tutor-3', 'tutor-4']);
+      expect(page2.hasMore, isTrue);
+
+      final page3 = await repository.getTutorsPage(
+        limit: 2,
+        startAfterTutorId: page2.nextCursor,
+      );
+      expect(page3.tutors.map((t) => t.userId), ['tutor-5']);
+      expect(page3.hasMore, isFalse);
+
+      firestore.collectionData(FirestoreCollections.users)['tutor-1'] = {
+        'id': 'tutor-1',
+        'name': 'Tutor One',
+        'email': 't1@example.com',
+        'role': 'tutor',
+      };
+      firestore.collectionData(FirestoreCollections.users)['tutor-2'] = {
+        'id': 'tutor-2',
+        'role': 'invalid-role',
+      };
+
+      final resolved = await repository.getTutorUsersByIds([
+        'tutor-1',
+        'tutor-2',
+        'tutor-missing',
+      ]);
+      expect(resolved.keys, ['tutor-1']);
+      expect(resolved['tutor-1']!.name, 'Tutor One');
     });
   });
 

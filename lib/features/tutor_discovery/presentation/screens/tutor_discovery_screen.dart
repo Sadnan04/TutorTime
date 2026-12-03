@@ -41,6 +41,7 @@ class _TutorDiscoveryScreenState extends State<TutorDiscoveryScreen> {
         sessionMinutes: item.sessionMinutes,
         hourlyNote:
             '${item.currency} ${item.hourlyRate.toStringAsFixed(0)}/hour',
+        hasAvailableSlots: item.hasAvailableSlots,
       );
     }).toList();
   }
@@ -167,10 +168,23 @@ class _TutorDiscoveryScreenState extends State<TutorDiscoveryScreen> {
                     onAction: _clearFilters,
                   )
                 : ListView.separated(
-                    itemCount: tutors.length,
+                    itemCount: tutors.length + (provider.hasMore ? 1 : 0),
                     separatorBuilder: (_, _) =>
                         const SizedBox(height: AppSpacing.md),
                     itemBuilder: (context, index) {
+                      if (index >= tutors.length) {
+                        return Center(
+                          child: provider.isLoadingMore
+                              ? const Padding(
+                                  padding: EdgeInsets.all(AppSpacing.sm),
+                                  child: CircularProgressIndicator(),
+                                )
+                              : OutlinedButton(
+                                  onPressed: provider.loadMore,
+                                  child: const Text('Load more'),
+                                ),
+                        );
+                      }
                       final tutor = tutors[index];
                       return TutorCard(
                         tutor: tutor,

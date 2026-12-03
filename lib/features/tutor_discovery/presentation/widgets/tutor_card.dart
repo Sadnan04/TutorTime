@@ -26,13 +26,7 @@ class TutorCard extends StatelessWidget {
                 radius: 26,
                 backgroundColor: colorScheme.secondaryContainer,
                 child: Text(
-                  tutor.name
-                      .trim()
-                      .split(RegExp(r'\s+'))
-                      .map((part) => part[0])
-                      .take(2)
-                      .join()
-                      .toUpperCase(),
+                  tutor.initials,
                   style: theme.textTheme.titleMedium?.copyWith(
                     color: colorScheme.onSecondaryContainer,
                   ),
@@ -52,6 +46,15 @@ class TutorCard extends StatelessWidget {
                   ],
                 ),
               ),
+              if (!tutor.hasAvailableSlots) ...[
+                Chip(
+                  label: const Text('No slots'),
+                  visualDensity: VisualDensity.compact,
+                  backgroundColor: colorScheme.surfaceContainerHighest,
+                  side: BorderSide.none,
+                ),
+                const SizedBox(width: AppSpacing.xs),
+              ],
               Icon(
                 Icons.chevron_right_rounded,
                 color: colorScheme.onSurfaceVariant,

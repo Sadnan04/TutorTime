@@ -1,4 +1,4 @@
-﻿import '../../../core/domain/tutor_profile.dart';
+import '../../../core/domain/tutor_profile.dart';
 
 class TutorDiscoveryItem {
   const TutorDiscoveryItem({
@@ -6,12 +6,14 @@ class TutorDiscoveryItem {
     required this.name,
     required this.email,
     required this.profile,
+    this.hasAvailableSlots = true,
   });
 
   final String userId;
   final String name;
   final String email;
   final TutorProfile profile;
+  final bool hasAvailableSlots;
 
   List<String> get subjects => profile.subjects;
   String get biography => profile.biography;

@@ -1,7 +1,9 @@
-﻿import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_test/flutter_test.dart';
 import 'package:tutortime/core/data/repositories/in_memory_tutor_repository.dart';
 import 'package:tutortime/core/data/seed_data.dart';
+import 'package:tutortime/core/domain/app_user.dart';
 import 'package:tutortime/core/domain/tutor_profile.dart';
+import 'package:tutortime/core/domain/user_role.dart';
 import 'package:tutortime/features/tutor_discovery/data/tutor_discovery_service.dart';
 import 'package:tutortime/features/tutor_discovery/tutor_discovery_provider.dart';
 
@@ -119,6 +121,50 @@ void main() {
       expect(failingProvider.errorMessage, isNull);
 
       failingProvider.dispose();
+    });
+
+    test('supports bounded page loading, loadMore, and reset', () async {
+      expect(TutorDiscoveryProvider.defaultPageSize, 30);
+
+      await repository.saveTutorProfile(
+        const TutorProfile(
+          userId: 'tutor-003',
+          subjects: ['Chemistry'],
+          biography: 'Chemistry tutor.',
+          sessionMinutes: 60,
+          hourlyRate: 700,
+          currency: 'BDT',
+        ),
+      );
+
+      final pagedProvider = TutorDiscoveryProvider(
+        TutorDiscoveryService(
+          tutorRepository: repository,
+          users: [
+            ...SeedData.users,
+            const AppUser(
+              id: 'tutor-003',
+              name: 'Kamal Uddin',
+              email: 'kamal@example.com',
+              role: UserRole.tutor,
+            ),
+          ],
+        ),
+      );
+
+      await pagedProvider.loadTutors(pageSize: 2);
+      expect(pagedProvider.tutors, hasLength(2));
+      expect(pagedProvider.hasMore, isTrue);
+
+      await pagedProvider.loadMore();
+      expect(pagedProvider.tutors, hasLength(3));
+      expect(pagedProvider.hasMore, isFalse);
+
+      pagedProvider.reset();
+      expect(pagedProvider.tutors, isEmpty);
+      expect(pagedProvider.hasMore, isFalse);
+
+      pagedProvider.dispose();
     });
   });
 }

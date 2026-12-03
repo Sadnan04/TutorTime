@@ -30,13 +30,7 @@ class TutorDetailsScreen extends StatelessWidget {
                     radius: 42,
                     backgroundColor: colors.secondaryContainer,
                     child: Text(
-                      tutor.name
-                          .trim()
-                          .split(RegExp(r'\s+'))
-                          .map((part) => part[0])
-                          .take(2)
-                          .join()
-                          .toUpperCase(),
+                      tutor.initials,
                       style: theme.textTheme.headlineSmall?.copyWith(
                         color: colors.onSecondaryContainer,
                       ),
@@ -49,6 +43,15 @@ class TutorDetailsScreen extends StatelessWidget {
                     '${tutor.sessionMinutes}-minute sessions',
                     style: theme.textTheme.bodyMedium,
                   ),
+                  if (!tutor.hasAvailableSlots) ...[
+                    const SizedBox(height: AppSpacing.xs),
+                    Chip(
+                      label: const Text('No slots'),
+                      visualDensity: VisualDensity.compact,
+                      backgroundColor: colors.surfaceContainerHighest,
+                      side: BorderSide.none,
+                    ),
+                  ],
                 ],
               ),
             ),

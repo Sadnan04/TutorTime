@@ -1,6 +1,12 @@
-﻿import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tutortime/core/data/repositories/in_memory_availability_repository.dart';
 import 'package:tutortime/core/data/repositories/in_memory_tutor_repository.dart';
 import 'package:tutortime/core/data/seed_data.dart';
+import 'package:tutortime/core/domain/app_user.dart';
+import 'package:tutortime/core/domain/availability_interval.dart';
+import 'package:tutortime/core/domain/tutor_profile.dart';
+import 'package:tutortime/core/domain/user_role.dart';
+import 'package:tutortime/core/domain/weekly_availability.dart';
 import 'package:tutortime/features/tutor_discovery/data/tutor_discovery_service.dart';
 
 void main() {
@@ -59,9 +65,7 @@ void main() {
     });
 
     test('returns an empty list when no tutor matches', () async {
-      final result = await service.getTutors(
-        searchQuery: 'Astronomy',
-      );
+      final result = await service.getTutors(searchQuery: 'Astronomy');
 
       expect(result, isEmpty);
     });
@@ -82,6 +86,241 @@ void main() {
       final result = await service.getTutors();
 
       expect(() => result.clear(), throwsUnsupportedError);
+    });
+
+    test(
+      'resolves users via userLookup and falls back to Unknown user',
+      () async {
+        await repository.saveTutorProfile(
+          const TutorProfile(
+            userId: 'tutor-003',
+            subjects: ['Chemistry'],
+            biography: 'Lab tutor.',
+            sessionMinutes: 60,
+            hourlyRate: 700,
+            currency: 'BDT',
+          ),
+        );
+        await repository.saveTutorProfile(
+          const TutorProfile(
+            userId: 'tutor-004',
+            subjects: ['Biology'],
+            biography: 'Bio tutor.',
+            sessionMinutes: 60,
+            hourlyRate: 650,
+            currency: 'BDT',
+          ),
+        );
+
+        final dynamicService = TutorDiscoveryService(
+          tutorRepository: repository,
+          userLookup: (ids) async => {
+            'tutor-003': const AppUser(
+              id: 'tutor-003',
+              name: 'Kamal Uddin',
+              email: 'kamal@example.com',
+              role: UserRole.tutor,
+            ),
+          },
+        );
+
+        final items = await dynamicService.getTutors();
+        final byId = {for (final item in items) item.userId: item};
+
+        expect(byId['tutor-003']!.name, 'Kamal Uddin');
+        expect(byId['tutor-004']!.name, 'Unknown user');
+      },
+    );
+
+    test(
+      'marks tutors without upcoming slots as hasAvailableSlots false',
+      () async {
+        final availabilityRepository = InMemoryAvailabilityRepository(
+          initialWeeklyAvailability: [
+            WeeklyAvailability(
+              tutorId: 'tutor-001',
+              dayOfWeek: DateTime.monday,
+              intervals: const [
+                AvailabilityInterval(startMinute: 540, endMinute: 720),
+              ],
+              timeZoneId: 'Asia/Dhaka',
+            ),
+          ],
+        );
+
+        final availabilityAwareService = TutorDiscoveryService(
+          tutorRepository: repository,
+          users: SeedData.users,
+          availabilityRepository: availabilityRepository,
+          clock: () => DateTime.utc(2027, 1, 3, 8),
+        );
+
+        final items = await availabilityAwareService.getTutors();
+        final byId = {for (final item in items) item.userId: item};
+
+        expect(byId['tutor-001']!.hasAvailableSlots, isTrue);
+        expect(byId['tutor-002']!.hasAvailableSlots, isFalse);
+      },
+    );
+
+    test(
+      'combines name search and subject filter across paginated tutors',
+      () async {
+        await repository.saveTutorProfile(
+          const TutorProfile(
+            userId: 'tutor-003',
+            subjects: ['Physics'],
+            biography: 'Quantum tutor.',
+            sessionMinutes: 60,
+            hourlyRate: 900,
+            currency: 'BDT',
+          ),
+        );
+
+        final pagedService = TutorDiscoveryService(
+          tutorRepository: repository,
+          users: [
+            ...SeedData.users,
+            const AppUser(
+              id: 'tutor-003',
+              name: 'Fahim Uddin',
+              email: 'fahim.u@example.com',
+              role: UserRole.tutor,
+            ),
+          ],
+        );
+
+        final page1 = await pagedService.getTutorsPage(limit: 2);
+        expect(page1.items, hasLength(2));
+        expect(page1.hasMore, isTrue);
+
+        final page2 = await pagedService.getTutorsPage(
+          limit: 2,
+          startAfterTutorId: page1.nextCursor,
+        );
+        expect(page2.items, hasLength(1));
+        expect(page2.hasMore, isFalse);
+
+        final filtered = await pagedService.getTutors(
+          searchQuery: 'Uddin',
+          subject: 'Physics',
+        );
+        expect(filtered, hasLength(1));
+        expect(filtered.first.userId, 'tutor-003');
+      },
+    );
+
+    test('resolves users via userLookup and falls back to Unknown user', () async {
+      await repository.saveTutorProfile(
+        const TutorProfile(
+          userId: 'tutor-003',
+          subjects: ['Chemistry'],
+          biography: 'Lab tutor.',
+          sessionMinutes: 60,
+          hourlyRate: 700,
+          currency: 'BDT',
+        ),
+      );
+      await repository.saveTutorProfile(
+        const TutorProfile(
+          userId: 'tutor-004',
+          subjects: ['Biology'],
+          biography: 'Bio tutor.',
+          sessionMinutes: 60,
+          hourlyRate: 650,
+          currency: 'BDT',
+        ),
+      );
+
+      final dynamicService = TutorDiscoveryService(
+        tutorRepository: repository,
+        userLookup: (ids) async => {
+          'tutor-003': const AppUser(
+            id: 'tutor-003',
+            name: 'Kamal Uddin',
+            email: 'kamal@example.com',
+            role: UserRole.tutor,
+          ),
+        },
+      );
+
+      final items = await dynamicService.getTutors();
+      final byId = {for (final item in items) item.userId: item};
+
+      expect(byId['tutor-003']!.name, 'Kamal Uddin');
+      expect(byId['tutor-004']!.name, 'Unknown user');
+    });
+
+    test('marks tutors without upcoming slots as hasAvailableSlots false', () async {
+      final availabilityRepository = InMemoryAvailabilityRepository(
+        initialWeeklyAvailability: [
+          WeeklyAvailability(
+            tutorId: 'tutor-001',
+            dayOfWeek: DateTime.monday,
+            intervals: const [
+              AvailabilityInterval(startMinute: 540, endMinute: 720),
+            ],
+            timeZoneId: 'Asia/Dhaka',
+          ),
+        ],
+      );
+
+      final availabilityAwareService = TutorDiscoveryService(
+        tutorRepository: repository,
+        users: SeedData.users,
+        availabilityRepository: availabilityRepository,
+        clock: () => DateTime.utc(2027, 1, 3, 8),
+      );
+
+      final items = await availabilityAwareService.getTutors();
+      final byId = {for (final item in items) item.userId: item};
+
+      expect(byId['tutor-001']!.hasAvailableSlots, isTrue);
+      expect(byId['tutor-002']!.hasAvailableSlots, isFalse);
+    });
+
+    test('combines name search and subject filter across paginated tutors', () async {
+      await repository.saveTutorProfile(
+        const TutorProfile(
+          userId: 'tutor-003',
+          subjects: ['Physics'],
+          biography: 'Quantum tutor.',
+          sessionMinutes: 60,
+          hourlyRate: 900,
+          currency: 'BDT',
+        ),
+      );
+
+      final pagedService = TutorDiscoveryService(
+        tutorRepository: repository,
+        users: [
+          ...SeedData.users,
+          const AppUser(
+            id: 'tutor-003',
+            name: 'Fahim Uddin',
+            email: 'fahim.u@example.com',
+            role: UserRole.tutor,
+          ),
+        ],
+      );
+
+      final page1 = await pagedService.getTutorsPage(limit: 2);
+      expect(page1.items, hasLength(2));
+      expect(page1.hasMore, isTrue);
+
+      final page2 = await pagedService.getTutorsPage(
+        limit: 2,
+        startAfterTutorId: page1.nextCursor,
+      );
+      expect(page2.items, hasLength(1));
+      expect(page2.hasMore, isFalse);
+
+      final filtered = await pagedService.getTutors(
+        searchQuery: 'Uddin',
+        subject: 'Physics',
+      );
+      expect(filtered, hasLength(1));
+      expect(filtered.first.userId, 'tutor-003');
     });
   });
 }
