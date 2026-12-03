@@ -4,7 +4,9 @@ import test from 'node:test';
 import {
   BookingFunctionError,
   buildDeterministicBookingId,
+  executeCancelBooking,
   executeCreateBooking,
+  executeRescheduleBooking,
   type ActiveStudentBookingRecord,
   type BookingEventRecordPayload,
   type BookingRecordPayload,
@@ -777,4 +779,146 @@ test('serializes simultaneous non-overlapping bookings across tutors at the 3-bo
   );
   assert.equal(store.studentGuards.get('student_1')?.activeUpcomingCount, 3);
   assert.equal(store.bookings.size, 3);
+});
+
+test('cancels student booking with two-hour notice, preserves doc, records event, and decrements guard', async () => {
+  const store = createSeededStore();
+  const slotStart = new Date('2026-06-01T03:00:00.000Z');
+  const created = await executeCreateBooking(
+    store,
+    { callerUid: 'student_1', tutorId: 'tutor_1', startAtIso: slotStart.toISOString() },
+    () => new Date('2026-06-01T00:00:00.000Z'),
+  );
+
+  // Late cancellation (< 2h before 03:00Z, e.g., 01:01Z) is rejected.
+  await assert.rejects(
+    () =>
+      executeCancelBooking(
+        store,
+        { callerUid: 'student_1', bookingId: created.booking.id, reason: 'Too late' },
+        () => new Date('2026-06-01T01:01:00.000Z'),
+      ),
+    (err: unknown) =>
+      err instanceof BookingFunctionError && err.code === 'failed-precondition',
+  );
+  assert.equal(store.bookings.get(created.booking.id)?.status, 'upcoming');
+
+  // Exactly 2 hours notice succeeds.
+  const cancelled = await executeCancelBooking(
+    store,
+    { callerUid: 'student_1', bookingId: created.booking.id, reason: 'Illness' },
+    () => new Date('2026-06-01T01:00:00.000Z'),
+  );
+  assert.equal(cancelled.booking.status, 'cancelled');
+  assert.equal(cancelled.event.eventType, 'bookingCancelled');
+  assert.equal(cancelled.event.reason, 'Illness');
+  assert.equal(store.bookings.has(created.booking.id), true);
+  assert.equal(store.bookings.get(created.booking.id)?.status, 'cancelled');
+  assert.equal(store.studentGuards.get('student_1')?.activeUpcomingCount, 0);
+});
+
+test('requires non-empty reason for tutor cancellation and retains reason for student', async () => {
+  const store = createSeededStore();
+  const created = await executeCreateBooking(
+    store,
+    {
+      callerUid: 'student_1',
+      tutorId: 'tutor_1',
+      startAtIso: '2026-06-01T03:00:00.000Z',
+    },
+    () => new Date('2026-06-01T00:00:00.000Z'),
+  );
+
+  await assert.rejects(
+    () =>
+      executeCancelBooking(
+        store,
+        { callerUid: 'tutor_1', bookingId: created.booking.id, reason: '   ' },
+        () => new Date('2026-06-01T02:30:00.000Z'),
+      ),
+    (err: unknown) =>
+      err instanceof BookingFunctionError && err.code === 'invalid-argument',
+  );
+
+  await assert.rejects(
+    () =>
+      executeCancelBooking(
+        store,
+        { callerUid: 'student_2', bookingId: created.booking.id, reason: 'Not owner' },
+        () => new Date('2026-06-01T00:30:00.000Z'),
+      ),
+    (err: unknown) =>
+      err instanceof BookingFunctionError && err.code === 'permission-denied',
+  );
+
+  const cancelled = await executeCancelBooking(
+    store,
+    {
+      callerUid: 'tutor_1',
+      bookingId: created.booking.id,
+      reason: 'Emergency family commitment',
+    },
+    () => new Date('2026-06-01T02:30:00.000Z'),
+  );
+  assert.equal(cancelled.booking.status, 'cancelled');
+  assert.equal(cancelled.booking.cancellationReason, 'Emergency family commitment');
+  assert.equal(cancelled.event.reason, 'Emergency family commitment');
+});
+
+test('reschedules atomically and leaves original active if replacement fails', async () => {
+  const store = createSeededStore();
+  const originalStart = new Date('2026-06-01T03:00:00.000Z');
+  const blockedSlot = new Date('2026-06-01T04:00:00.000Z');
+  const openSlot = new Date('2026-06-01T05:00:00.000Z');
+
+  const original = await executeCreateBooking(
+    store,
+    { callerUid: 'student_1', tutorId: 'tutor_1', startAtIso: originalStart.toISOString() },
+    () => new Date('2026-06-01T00:00:00.000Z'),
+  );
+  // Student 2 books 04:00 UTC slot.
+  await executeCreateBooking(
+    store,
+    { callerUid: 'student_2', tutorId: 'tutor_1', startAtIso: blockedSlot.toISOString() },
+    () => new Date('2026-06-01T00:00:00.000Z'),
+  );
+
+  // Attempting to reschedule to occupied 04:00 slot leaves original active.
+  await assert.rejects(
+    () =>
+      executeRescheduleBooking(
+        store,
+        {
+          callerUid: 'student_1',
+          bookingId: original.booking.id,
+          replacementStartAtIso: blockedSlot.toISOString(),
+        },
+        () => new Date('2026-06-01T01:00:00.000Z'),
+      ),
+    (err: unknown) =>
+      err instanceof BookingFunctionError &&
+      err.code === 'already-exists' &&
+      err.message === 'Just booked, pick another',
+  );
+  assert.equal(store.bookings.get(original.booking.id)?.status, 'upcoming');
+
+  // Rescheduling to open 05:00 slot cancels original and creates replacement atomically.
+  const rescheduled = await executeRescheduleBooking(
+    store,
+    {
+      callerUid: 'student_1',
+      bookingId: original.booking.id,
+      replacementStartAtIso: openSlot.toISOString(),
+    },
+    () => new Date('2026-06-01T01:00:00.000Z'),
+  );
+  assert.equal(rescheduled.cancelledOriginalId, original.booking.id);
+  assert.equal(rescheduled.booking.id, buildDeterministicBookingId('tutor_1', openSlot));
+  assert.equal(rescheduled.booking.status, 'upcoming');
+  assert.equal(store.bookings.get(original.booking.id)?.status, 'cancelled');
+  assert.equal(store.bookings.get(rescheduled.booking.id)?.status, 'upcoming');
+  assert.equal(rescheduled.events.length, 2);
+  assert.equal(rescheduled.events[0].eventType, 'bookingRescheduled');
+  assert.equal(rescheduled.events[1].eventType, 'bookingCreated');
+  assert.equal(store.studentGuards.get('student_1')?.activeUpcomingCount, 1);
 });

@@ -26,6 +26,19 @@ export interface CreateBookingInput {
   note?: unknown;
 }
 
+export interface CancelBookingInput {
+  callerUid: string | undefined;
+  bookingId: unknown;
+  reason?: unknown;
+}
+
+export interface RescheduleBookingInput {
+  callerUid: string | undefined;
+  bookingId: unknown;
+  replacementStartAtIso: unknown;
+  note?: unknown;
+}
+
 export interface UserRecord {
   id: string;
   name?: string | null;
@@ -94,47 +107,66 @@ export interface BookingRecordPayload {
   tutorNameSnapshot: string;
   hourlyRateSnapshot: number;
   currencySnapshot: string;
-  status: 'upcoming';
+  status: 'upcoming' | 'cancelled';
   note: string | null;
+  cancellationReason?: string | null;
+  cancelledBy?: string | null;
 }
 
 export interface BookingEventRecordPayload {
   id: string;
   bookingId: string;
   actorId: string;
-  eventType: 'bookingCreated';
-  lifecycleAction: 'created' | 'rebooked';
+  eventType: 'bookingCreated' | 'bookingCancelled' | 'bookingRescheduled';
+  lifecycleAction: 'created' | 'rebooked' | 'cancelled' | 'rescheduled';
   rebooked: boolean;
   occurredAt: Date;
   reason: string | null;
 }
 
-export interface CreateBookingResponse {
-  booking: {
-    id: string;
-    studentId: string;
-    tutorId: string;
-    subject: string;
-    startAt: string;
-    endAt: string;
-    sessionMinutes: number;
-    tutorNameSnapshot: string;
-    hourlyRateSnapshot: number;
-    currencySnapshot: string;
-    status: 'upcoming';
-    note?: string;
-  };
-  event: {
-    id: string;
-    bookingId: string;
-    actorId: string;
-    eventType: 'bookingCreated';
-    lifecycleAction: 'created' | 'rebooked';
-    rebooked: boolean;
-    occurredAt: string;
-    reason: string | null;
-  };
+export interface SerializedBooking {
+  id: string;
+  studentId: string;
+  tutorId: string;
+  subject: string;
+  startAt: string;
+  endAt: string;
+  sessionMinutes: number;
+  tutorNameSnapshot: string;
+  hourlyRateSnapshot: number;
+  currencySnapshot: string;
+  status: 'upcoming' | 'cancelled';
+  note?: string;
+  cancellationReason?: string;
+  cancelledBy?: string;
+}
+
+export interface SerializedBookingEvent {
+  id: string;
+  bookingId: string;
+  actorId: string;
+  eventType: 'bookingCreated' | 'bookingCancelled' | 'bookingRescheduled';
+  lifecycleAction: 'created' | 'rebooked' | 'cancelled' | 'rescheduled';
   rebooked: boolean;
+  occurredAt: string;
+  reason: string | null;
+}
+
+export interface CreateBookingResponse {
+  booking: SerializedBooking;
+  event: SerializedBookingEvent;
+  rebooked: boolean;
+}
+
+export interface CancelBookingResponse {
+  booking: SerializedBooking;
+  event: SerializedBookingEvent;
+}
+
+export interface RescheduleBookingResponse {
+  booking: SerializedBooking;
+  cancelledOriginalId: string;
+  events: SerializedBookingEvent[];
 }
 
 export interface BookingTransactionContext {
@@ -174,9 +206,134 @@ interface LocalDateTimeParts {
 
 const ONE_MINUTE_MS = 60_000;
 const ONE_HOUR_MS = 60 * ONE_MINUTE_MS;
+const TWO_HOURS_MS = 2 * ONE_HOUR_MS;
 const MINUTES_PER_DAY = 24 * 60;
 const MAX_SUBJECT_LENGTH = 120;
 const MAX_NOTE_LENGTH = 500;
+
+function parseOptionalText(
+  value: unknown,
+  label: string,
+  maxLength: number,
+): string | null {
+  if (value === undefined || value === null) {
+    return null;
+  }
+  if (typeof value !== 'string') {
+    throw new BookingFunctionError('invalid-argument', `${label} must be a string.`);
+  }
+  const trimmed = value.trim();
+  if (trimmed.length > maxLength) {
+    throw new BookingFunctionError(
+      'invalid-argument',
+      `${label} must be ${maxLength} characters or fewer.`,
+    );
+  }
+  return trimmed || null;
+}
+
+function coerceStoredDate(value: unknown, fieldName: string): Date {
+  if (value instanceof Date) {
+    return value;
+  }
+  if (typeof value === 'string') {
+    const parsed = new Date(value);
+    if (Number.isFinite(parsed.getTime())) {
+      return parsed;
+    }
+  }
+  if (
+    value != null &&
+    typeof value === 'object' &&
+    'toDate' in value &&
+    typeof (value as { toDate: unknown }).toDate === 'function'
+  ) {
+    const date = (value as { toDate: () => Date }).toDate();
+    if (Number.isFinite(date.getTime())) {
+      return date;
+    }
+  }
+  throw new BookingFunctionError(
+    'failed-precondition',
+    `Stored booking field ${fieldName} is invalid.`,
+  );
+}
+
+function serializeBooking(booking: BookingRecordPayload): SerializedBooking {
+  return {
+    id: booking.id,
+    studentId: booking.studentId,
+    tutorId: booking.tutorId,
+    subject: booking.subject,
+    startAt: booking.startAt.toISOString(),
+    endAt: booking.endAt.toISOString(),
+    sessionMinutes: booking.sessionMinutes,
+    tutorNameSnapshot: booking.tutorNameSnapshot,
+    hourlyRateSnapshot: booking.hourlyRateSnapshot,
+    currencySnapshot: booking.currencySnapshot,
+    status: booking.status,
+    ...(booking.note != null ? { note: booking.note } : {}),
+    ...(booking.cancellationReason != null
+      ? { cancellationReason: booking.cancellationReason }
+      : {}),
+    ...(booking.cancelledBy != null
+      ? { cancelledBy: booking.cancelledBy }
+      : {}),
+  };
+}
+
+function serializeBookingEvent(
+  event: BookingEventRecordPayload,
+): SerializedBookingEvent {
+  return {
+    id: event.id,
+    bookingId: event.bookingId,
+    actorId: event.actorId,
+    eventType: event.eventType,
+    lifecycleAction: event.lifecycleAction,
+    rebooked: event.rebooked,
+    occurredAt: event.occurredAt.toISOString(),
+    reason: event.reason,
+  };
+}
+
+function checkStudentBookingConstraints(params: {
+  activeStudentBookings: ActiveStudentBookingRecord[];
+  startAt: Date;
+  endAt: Date;
+  now: Date;
+  excludedIds: Set<string>;
+}): number {
+  const { activeStudentBookings, startAt, endAt, now, excludedIds } = params;
+
+  const hasOverlap = activeStudentBookings.some(
+    (booking) =>
+      !excludedIds.has(booking.id) &&
+      booking.status === 'upcoming' &&
+      startAt.getTime() < booking.endAt.getTime() &&
+      endAt.getTime() > booking.startAt.getTime(),
+  );
+  if (hasOverlap) {
+    throw new BookingFunctionError(
+      'failed-precondition',
+      'You already have an overlapping session.',
+    );
+  }
+
+  const upcomingCount = activeStudentBookings.filter(
+    (booking) =>
+      !excludedIds.has(booking.id) &&
+      booking.status === 'upcoming' &&
+      booking.startAt.getTime() > now.getTime(),
+  ).length;
+  if (upcomingCount >= 3) {
+    throw new BookingFunctionError(
+      'failed-precondition',
+      'You can have at most three upcoming bookings.',
+    );
+  }
+  return upcomingCount;
+}
 
 export function buildDeterministicBookingId(
   tutorId: string,
@@ -613,32 +770,13 @@ export async function executeCreateBooking(
       startAt.getTime() + tutorProfile.sessionMinutes * ONE_MINUTE_MS,
     );
 
-    const hasStudentOverlap = activeStudentBookings.some(
-      (booking) =>
-        booking.id !== bookingId &&
-        booking.status === 'upcoming' &&
-        startAt.getTime() < booking.endAt.getTime() &&
-        endAt.getTime() > booking.startAt.getTime(),
-    );
-    if (hasStudentOverlap) {
-      throw new BookingFunctionError(
-        'failed-precondition',
-        'You already have an overlapping session.',
-      );
-    }
-
-    const upcomingBookingCount = activeStudentBookings.filter(
-      (booking) =>
-        booking.id !== bookingId &&
-        booking.status === 'upcoming' &&
-        booking.startAt.getTime() > now.getTime(),
-    ).length;
-    if (upcomingBookingCount >= 3) {
-      throw new BookingFunctionError(
-        'failed-precondition',
-        'You can have at most three upcoming bookings.',
-      );
-    }
+    const upcomingBookingCount = checkStudentBookingConstraints({
+      activeStudentBookings,
+      startAt,
+      endAt,
+      now,
+      excludedIds: new Set([bookingId]),
+    });
 
     const isRebook =
       existingBooking != null && existingBooking.status === 'cancelled';
@@ -687,31 +825,405 @@ export async function executeCreateBooking(
     });
 
     return {
-      booking: {
-        id: bookingPayload.id,
-        studentId: bookingPayload.studentId,
-        tutorId: bookingPayload.tutorId,
-        subject: bookingPayload.subject,
-        startAt: bookingPayload.startAt.toISOString(),
-        endAt: bookingPayload.endAt.toISOString(),
-        sessionMinutes: bookingPayload.sessionMinutes,
-        tutorNameSnapshot: bookingPayload.tutorNameSnapshot,
-        hourlyRateSnapshot: bookingPayload.hourlyRateSnapshot,
-        currencySnapshot: bookingPayload.currencySnapshot,
-        status: bookingPayload.status,
-        ...(bookingPayload.note != null ? { note: bookingPayload.note } : {}),
-      },
-      event: {
-        id: eventPayload.id,
-        bookingId: eventPayload.bookingId,
-        actorId: eventPayload.actorId,
-        eventType: eventPayload.eventType,
-        lifecycleAction: eventPayload.lifecycleAction,
-        rebooked: eventPayload.rebooked,
-        occurredAt: eventPayload.occurredAt.toISOString(),
-        reason: eventPayload.reason,
-      },
+      booking: serializeBooking(bookingPayload),
+      event: serializeBookingEvent(eventPayload),
       rebooked: isRebook,
+    };
+  });
+}
+
+export async function executeCancelBooking(
+  store: TransactionalBookingStore,
+  input: CancelBookingInput,
+  clock: () => Date = () => new Date(),
+): Promise<CancelBookingResponse> {
+  const callerUid = input.callerUid?.trim() ?? '';
+  if (!callerUid) {
+    throw new BookingFunctionError(
+      'unauthenticated',
+      'Authentication is required to cancel a booking.',
+    );
+  }
+
+  if (typeof input.bookingId !== 'string' || !input.bookingId.trim()) {
+    throw new BookingFunctionError(
+      'invalid-argument',
+      'Booking ID is required.',
+    );
+  }
+  const bookingId = input.bookingId.trim();
+  const resolvedReason = parseOptionalText(
+    input.reason,
+    'Cancellation reason',
+    MAX_NOTE_LENGTH,
+  );
+
+  return store.runTransaction(async (tx) => {
+    const now = clock();
+
+    const callerUser = await tx.getUser(callerUid);
+    if (!callerUser) {
+      throw new BookingFunctionError(
+        'permission-denied',
+        'You are not authorized to cancel this booking.',
+      );
+    }
+
+    const existing = await tx.getBooking(bookingId);
+    if (!existing) {
+      throw new BookingFunctionError('not-found', 'Booking not found.');
+    }
+
+    const studentId =
+      typeof existing.studentId === 'string' ? existing.studentId : '';
+    const tutorId =
+      typeof existing.tutorId === 'string' ? existing.tutorId : '';
+    const isStudentOwner =
+      callerUser.role === 'student' && studentId === callerUid;
+    const isTutorOwner = callerUser.role === 'tutor' && tutorId === callerUid;
+
+    if (!isStudentOwner && !isTutorOwner) {
+      throw new BookingFunctionError(
+        'permission-denied',
+        'You are not authorized to cancel this booking.',
+      );
+    }
+
+    if (existing.status !== 'upcoming') {
+      throw new BookingFunctionError(
+        'failed-precondition',
+        'Only upcoming bookings can be cancelled.',
+      );
+    }
+
+    const startAt = coerceStoredDate(existing.startAt, 'startAt');
+    const endAt = coerceStoredDate(existing.endAt, 'endAt');
+
+    if (isStudentOwner && startAt.getTime() - now.getTime() < TWO_HOURS_MS) {
+      throw new BookingFunctionError(
+        'failed-precondition',
+        'Student cancellation requires at least two hours notice.',
+      );
+    }
+
+    if (isTutorOwner && !resolvedReason) {
+      throw new BookingFunctionError(
+        'invalid-argument',
+        'A reason is required for tutor cancellation.',
+      );
+    }
+
+    const existingGuard = await tx.getStudentGuard(studentId);
+    const activeStudentBookings = await tx.getActiveStudentBookings(studentId);
+
+    const remainingUpcoming = activeStudentBookings.filter(
+      (item) =>
+        item.id !== bookingId &&
+        item.status === 'upcoming' &&
+        item.startAt.getTime() > now.getTime(),
+    ).length;
+
+    const cancelledPayload: BookingRecordPayload = {
+      id: bookingId,
+      studentId,
+      tutorId,
+      subject:
+        typeof existing.subject === 'string' ? existing.subject : 'Session',
+      startAt,
+      endAt,
+      sessionMinutes:
+        typeof existing.sessionMinutes === 'number'
+          ? existing.sessionMinutes
+          : 60,
+      tutorNameSnapshot:
+        typeof existing.tutorNameSnapshot === 'string' &&
+        existing.tutorNameSnapshot.trim()
+          ? existing.tutorNameSnapshot.trim()
+          : 'Unknown user',
+      hourlyRateSnapshot:
+        typeof existing.hourlyRateSnapshot === 'number'
+          ? existing.hourlyRateSnapshot
+          : 0,
+      currencySnapshot:
+        typeof existing.currencySnapshot === 'string'
+          ? existing.currencySnapshot
+          : 'BDT',
+      status: 'cancelled',
+      note: typeof existing.note === 'string' ? existing.note : null,
+      cancellationReason: resolvedReason,
+      cancelledBy: callerUid,
+    };
+
+    const eventId = `bookingCancelled_${bookingId}_${now.getTime() * 1000}_${randomUUID().slice(0, 8)}`;
+    const eventPayload: BookingEventRecordPayload = {
+      id: eventId,
+      bookingId,
+      actorId: callerUid,
+      eventType: 'bookingCancelled',
+      lifecycleAction: 'cancelled',
+      rebooked: false,
+      occurredAt: now,
+      reason: resolvedReason,
+    };
+
+    tx.setBooking(bookingId, cancelledPayload);
+    tx.createBookingEvent(eventId, eventPayload);
+    tx.setStudentGuard(studentId, {
+      studentId,
+      version: (existingGuard?.version ?? 0) + 1,
+      activeUpcomingCount: remainingUpcoming,
+      lastMutationBookingId: bookingId,
+    });
+
+    return {
+      booking: serializeBooking(cancelledPayload),
+      event: serializeBookingEvent(eventPayload),
+    };
+  });
+}
+
+export async function executeRescheduleBooking(
+  store: TransactionalBookingStore,
+  input: RescheduleBookingInput,
+  clock: () => Date = () => new Date(),
+): Promise<RescheduleBookingResponse> {
+  const callerUid = input.callerUid?.trim() ?? '';
+  if (!callerUid) {
+    throw new BookingFunctionError(
+      'unauthenticated',
+      'Authentication is required to reschedule a booking.',
+    );
+  }
+
+  if (typeof input.bookingId !== 'string' || !input.bookingId.trim()) {
+    throw new BookingFunctionError(
+      'invalid-argument',
+      'Booking ID is required.',
+    );
+  }
+  const originalBookingId = input.bookingId.trim();
+
+  if (
+    typeof input.replacementStartAtIso !== 'string' ||
+    !input.replacementStartAtIso.trim()
+  ) {
+    throw new BookingFunctionError(
+      'invalid-argument',
+      'Replacement slot startAtIso is required.',
+    );
+  }
+  const replacementStartAt = new Date(input.replacementStartAtIso.trim());
+  if (!Number.isFinite(replacementStartAt.getTime())) {
+    throw new BookingFunctionError(
+      'invalid-argument',
+      'Replacement slot startAtIso must be a valid ISO-8601 timestamp.',
+    );
+  }
+
+  const resolvedNote = parseOptionalText(
+    input.note,
+    'Booking note',
+    MAX_NOTE_LENGTH,
+  );
+
+  return store.runTransaction(async (tx) => {
+    const now = clock();
+
+    const callerUser = await tx.getUser(callerUid);
+    if (!callerUser || callerUser.role !== 'student') {
+      throw new BookingFunctionError(
+        'permission-denied',
+        'Only authenticated students can reschedule bookings.',
+      );
+    }
+
+    const original = await tx.getBooking(originalBookingId);
+    if (!original) {
+      throw new BookingFunctionError(
+        'not-found',
+        'Original booking not found.',
+      );
+    }
+
+    const studentId =
+      typeof original.studentId === 'string' ? original.studentId : '';
+    const tutorId =
+      typeof original.tutorId === 'string' ? original.tutorId : '';
+    if (studentId !== callerUid) {
+      throw new BookingFunctionError(
+        'permission-denied',
+        'You are not authorized to reschedule this booking.',
+      );
+    }
+    if (original.status !== 'upcoming') {
+      throw new BookingFunctionError(
+        'failed-precondition',
+        'An upcoming booking for this student is required.',
+      );
+    }
+
+    const replacementBookingId = buildDeterministicBookingId(
+      tutorId,
+      replacementStartAt,
+    );
+    if (replacementBookingId === originalBookingId) {
+      throw new BookingFunctionError(
+        'invalid-argument',
+        'Choose a different replacement slot.',
+      );
+    }
+
+    const existingGuard = await tx.getStudentGuard(callerUid);
+    const activeStudentBookings = await tx.getActiveStudentBookings(callerUid);
+    const tutorProfile = await tx.getTutor(tutorId);
+    if (!tutorProfile) {
+      throw new BookingFunctionError('not-found', 'Tutor profile not found.');
+    }
+
+    const tutorUser = await tx.getUser(tutorId);
+    const schedules = await tx.getWeeklyAvailability(tutorId);
+    const timeOffs = await tx.getTimeOffs(tutorId);
+    const existingReplacement = await tx.getBooking(replacementBookingId);
+
+    if (
+      existingReplacement != null &&
+      existingReplacement.status !== 'cancelled'
+    ) {
+      throw new BookingFunctionError(
+        'already-exists',
+        'Just booked, pick another',
+      );
+    }
+
+    validateSlotAvailability({
+      tutorId,
+      startAt: replacementStartAt,
+      sessionMinutes: tutorProfile.sessionMinutes,
+      now,
+      schedules,
+      timeOffs,
+    });
+
+    const replacementEndAt = new Date(
+      replacementStartAt.getTime() +
+        tutorProfile.sessionMinutes * ONE_MINUTE_MS,
+    );
+
+    const upcomingCountExcludingOriginal = checkStudentBookingConstraints({
+      activeStudentBookings,
+      startAt: replacementStartAt,
+      endAt: replacementEndAt,
+      now,
+      excludedIds: new Set([originalBookingId, replacementBookingId]),
+    });
+
+    const originalStartAt = coerceStoredDate(original.startAt, 'startAt');
+    const originalEndAt = coerceStoredDate(original.endAt, 'endAt');
+    const originalNote =
+      typeof original.note === 'string' ? original.note : null;
+
+    const cancelledOriginalPayload: BookingRecordPayload = {
+      id: originalBookingId,
+      studentId: callerUid,
+      tutorId,
+      subject:
+        typeof original.subject === 'string'
+          ? original.subject
+          : (tutorProfile.subjects[0] ?? 'Session'),
+      startAt: originalStartAt,
+      endAt: originalEndAt,
+      sessionMinutes:
+        typeof original.sessionMinutes === 'number'
+          ? original.sessionMinutes
+          : tutorProfile.sessionMinutes,
+      tutorNameSnapshot:
+        typeof original.tutorNameSnapshot === 'string' &&
+        original.tutorNameSnapshot.trim()
+          ? original.tutorNameSnapshot.trim()
+          : tutorUser?.name?.trim() || 'Unknown user',
+      hourlyRateSnapshot:
+        typeof original.hourlyRateSnapshot === 'number'
+          ? original.hourlyRateSnapshot
+          : tutorProfile.hourlyRate,
+      currencySnapshot:
+        typeof original.currencySnapshot === 'string'
+          ? original.currencySnapshot
+          : tutorProfile.currency.trim(),
+      status: 'cancelled',
+      note: originalNote,
+      cancellationReason: `Rescheduled to ${replacementBookingId}`,
+      cancelledBy: callerUid,
+    };
+
+    const isRebook =
+      existingReplacement != null && existingReplacement.status === 'cancelled';
+    if (isRebook && existingReplacement != null) {
+      tx.archiveCancelledBooking(
+        replacementBookingId,
+        existingReplacement,
+        now.getTime(),
+      );
+    }
+
+    const replacementPayload: BookingRecordPayload = {
+      id: replacementBookingId,
+      studentId: callerUid,
+      tutorId,
+      subject: cancelledOriginalPayload.subject,
+      startAt: replacementStartAt,
+      endAt: replacementEndAt,
+      sessionMinutes: tutorProfile.sessionMinutes,
+      tutorNameSnapshot:
+        tutorUser?.name?.trim() || cancelledOriginalPayload.tutorNameSnapshot,
+      hourlyRateSnapshot: cancelledOriginalPayload.hourlyRateSnapshot,
+      currencySnapshot: cancelledOriginalPayload.currencySnapshot,
+      status: 'upcoming',
+      note: resolvedNote ?? originalNote,
+    };
+
+    const suffix = randomUUID().slice(0, 8);
+    const rescheduleEventId = `bookingRescheduled_${originalBookingId}_${now.getTime() * 1000}_${suffix}`;
+    const rescheduleEventPayload: BookingEventRecordPayload = {
+      id: rescheduleEventId,
+      bookingId: originalBookingId,
+      actorId: callerUid,
+      eventType: 'bookingRescheduled',
+      lifecycleAction: 'rescheduled',
+      rebooked: false,
+      occurredAt: now,
+      reason: `Rescheduled to ${replacementBookingId}`,
+    };
+
+    const createdEventId = `bookingCreated_${replacementBookingId}_${now.getTime() * 1000}_${suffix}`;
+    const createdEventPayload: BookingEventRecordPayload = {
+      id: createdEventId,
+      bookingId: replacementBookingId,
+      actorId: callerUid,
+      eventType: 'bookingCreated',
+      lifecycleAction: isRebook ? 'rebooked' : 'created',
+      rebooked: isRebook,
+      occurredAt: now,
+      reason: `Rescheduled from ${originalBookingId}`,
+    };
+
+    tx.setBooking(originalBookingId, cancelledOriginalPayload);
+    tx.setBooking(replacementBookingId, replacementPayload);
+    tx.createBookingEvent(rescheduleEventId, rescheduleEventPayload);
+    tx.createBookingEvent(createdEventId, createdEventPayload);
+    tx.setStudentGuard(callerUid, {
+      studentId: callerUid,
+      version: (existingGuard?.version ?? 0) + 1,
+      activeUpcomingCount: upcomingCountExcludingOriginal + 1,
+      lastMutationBookingId: replacementBookingId,
+    });
+
+    return {
+      booking: serializeBooking(replacementPayload),
+      cancelledOriginalId: originalBookingId,
+      events: [
+        serializeBookingEvent(rescheduleEventPayload),
+        serializeBookingEvent(createdEventPayload),
+      ],
     };
   });
 }

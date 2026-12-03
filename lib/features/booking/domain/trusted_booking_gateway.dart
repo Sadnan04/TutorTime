@@ -5,7 +5,7 @@ class BookingConflictException extends StateError {
   BookingConflictException([super.message = 'Just booked, pick another']);
 }
 
-/// Trusted backend gateway for atomic booking creation.
+/// Trusted backend gateway for atomic booking lifecycle mutations.
 abstract interface class TrustedBookingGateway {
   /// Creates a booking on the trusted server backend for [studentId].
   Future<Booking> createBooking({
@@ -13,6 +13,16 @@ abstract interface class TrustedBookingGateway {
     required String tutorId,
     required DateTime startAt,
     String? subject,
+    String? note,
+  });
+
+  /// Cancels an upcoming booking atomically and records a cancellation event.
+  Future<Booking> cancelBooking({required String bookingId, String? reason});
+
+  /// Atomically cancels [bookingId] and books [replacementStartAt].
+  Future<Booking> rescheduleBooking({
+    required String bookingId,
+    required DateTime replacementStartAt,
     String? note,
   });
 }

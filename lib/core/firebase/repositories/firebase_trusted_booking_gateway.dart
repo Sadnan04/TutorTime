@@ -44,6 +44,8 @@ class FirebaseTrustedBookingGateway implements TrustedBookingGateway {
 
   static const String defaultRegion = 'asia-south1';
   static const String createBookingFunctionName = 'createBooking';
+  static const String cancelBookingFunctionName = 'cancelBooking';
+  static const String rescheduleBookingFunctionName = 'rescheduleBooking';
   static const String _defaultEmulatorOrigin = String.fromEnvironment(
     'FUNCTIONS_EMULATOR_ORIGIN',
   );
@@ -56,7 +58,7 @@ class FirebaseTrustedBookingGateway implements TrustedBookingGateway {
   final Future<String?> Function()? _tokenProvider;
   final CallableHttpInvoker _httpInvoker;
 
-  Uri resolveFunctionUri() {
+  Uri resolveFunctionUri([String functionName = createBookingFunctionName]) {
     if (_functionUriOverride != null) {
       return _functionUriOverride;
     }
@@ -70,13 +72,10 @@ class FirebaseTrustedBookingGateway implements TrustedBookingGateway {
       final base = trimmedEmulator.endsWith('/')
           ? trimmedEmulator.substring(0, trimmedEmulator.length - 1)
           : trimmedEmulator;
-      return Uri.parse('$base/$projectId/$region/$createBookingFunctionName');
+      return Uri.parse('$base/$projectId/$region/$functionName');
     }
 
-    return Uri.https(
-      '$region-$projectId.cloudfunctions.net',
-      '/$createBookingFunctionName',
-    );
+    return Uri.https('$region-$projectId.cloudfunctions.net', '/$functionName');
   }
 
   @override
@@ -95,72 +94,125 @@ class FirebaseTrustedBookingGateway implements TrustedBookingGateway {
         throw ArgumentError('Tutor ID is required.');
       }
 
-      final idToken = await (_tokenProvider != null
-          ? _tokenProvider()
-          : auth.currentUser?.getIdToken());
-      if (idToken == null || idToken.trim().isEmpty) {
-        throw StateError('Authentication is required to create a booking.');
-      }
-
-      final dataPayload = <String, dynamic>{
-        'tutorId': tutorId.trim(),
-        'startAtIso': startAt.toUtc().toIso8601String(),
-        if (subject != null && subject.trim().isNotEmpty)
-          'subject': subject.trim(),
-        if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
-      };
-
-      final CallableHttpResponse response;
-      try {
-        response = await _httpInvoker(
-          uri: resolveFunctionUri(),
-          headers: {
-            HttpHeaders.contentTypeHeader: 'application/json; charset=utf-8',
-            HttpHeaders.acceptHeader: 'application/json',
-            HttpHeaders.authorizationHeader: 'Bearer ${idToken.trim()}',
-          },
-          body: jsonEncode({'data': dataPayload}),
-        );
-      } on TimeoutException {
-        throw StateError('Booking request timed out. Please try again.');
-      } on SocketException {
-        throw StateError(
-          'Unable to reach booking service. Check your network.',
-        );
-      }
-
-      final decoded = _decodeJsonMap(response.body);
-      final errorPayload = decoded['error'];
-      if (errorPayload is Map) {
-        throw _mapCallableError(
-          Map<String, dynamic>.from(errorPayload),
-          statusCode: response.statusCode,
-        );
-      }
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw StateError(
-          'Booking request failed with status ${response.statusCode}.',
-        );
-      }
-
-      final result = decoded['result'];
-      if (result is! Map) {
-        throw const FormatException(
-          'Booking service response did not include a result object.',
-        );
-      }
-      final resultMap = Map<String, dynamic>.from(result);
-      final rawBooking = resultMap['booking'];
-      if (rawBooking is! Map) {
-        throw const FormatException(
-          'Booking service response did not include booking data.',
-        );
-      }
-
-      return FirestoreModelConverter.bookingFromFirestore(
-        Map<String, dynamic>.from(rawBooking),
+      return _invokeBookingCallable(
+        functionName: createBookingFunctionName,
+        missingTokenMessage: 'Authentication is required to create a booking.',
+        dataPayload: {
+          'tutorId': tutorId.trim(),
+          'startAtIso': startAt.toUtc().toIso8601String(),
+          if (subject != null && subject.trim().isNotEmpty)
+            'subject': subject.trim(),
+          if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+        },
       );
     });
+  }
+
+  @override
+  Future<Booking> cancelBooking({required String bookingId, String? reason}) {
+    return runFirebaseOperation(() async {
+      final trimmedId = bookingId.trim();
+      if (trimmedId.isEmpty) {
+        throw ArgumentError('Booking ID is required.');
+      }
+
+      return _invokeBookingCallable(
+        functionName: cancelBookingFunctionName,
+        missingTokenMessage: 'Authentication is required to cancel a booking.',
+        dataPayload: {
+          'bookingId': trimmedId,
+          if (reason != null && reason.trim().isNotEmpty)
+            'reason': reason.trim(),
+        },
+      );
+    });
+  }
+
+  @override
+  Future<Booking> rescheduleBooking({
+    required String bookingId,
+    required DateTime replacementStartAt,
+    String? note,
+  }) {
+    return runFirebaseOperation(() async {
+      final trimmedId = bookingId.trim();
+      if (trimmedId.isEmpty) {
+        throw ArgumentError('Booking ID is required.');
+      }
+
+      return _invokeBookingCallable(
+        functionName: rescheduleBookingFunctionName,
+        missingTokenMessage:
+            'Authentication is required to reschedule a booking.',
+        dataPayload: {
+          'bookingId': trimmedId,
+          'replacementStartAtIso': replacementStartAt.toUtc().toIso8601String(),
+          if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+        },
+      );
+    });
+  }
+
+  Future<Booking> _invokeBookingCallable({
+    required String functionName,
+    required String missingTokenMessage,
+    required Map<String, dynamic> dataPayload,
+  }) async {
+    final idToken = await (_tokenProvider != null
+        ? _tokenProvider()
+        : auth.currentUser?.getIdToken());
+    if (idToken == null || idToken.trim().isEmpty) {
+      throw StateError(missingTokenMessage);
+    }
+
+    final CallableHttpResponse response;
+    try {
+      response = await _httpInvoker(
+        uri: resolveFunctionUri(functionName),
+        headers: {
+          HttpHeaders.contentTypeHeader: 'application/json; charset=utf-8',
+          HttpHeaders.acceptHeader: 'application/json',
+          HttpHeaders.authorizationHeader: 'Bearer ${idToken.trim()}',
+        },
+        body: jsonEncode({'data': dataPayload}),
+      );
+    } on TimeoutException {
+      throw StateError('Booking request timed out. Please try again.');
+    } on SocketException {
+      throw StateError('Unable to reach booking service. Check your network.');
+    }
+
+    final decoded = _decodeJsonMap(response.body);
+    final errorPayload = decoded['error'];
+    if (errorPayload is Map) {
+      throw _mapCallableError(
+        Map<String, dynamic>.from(errorPayload),
+        statusCode: response.statusCode,
+      );
+    }
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw StateError(
+        'Booking request failed with status ${response.statusCode}.',
+      );
+    }
+
+    final result = decoded['result'];
+    if (result is! Map) {
+      throw const FormatException(
+        'Booking service response did not include a result object.',
+      );
+    }
+    final resultMap = Map<String, dynamic>.from(result);
+    final rawBooking = resultMap['booking'];
+    if (rawBooking is! Map) {
+      throw const FormatException(
+        'Booking service response did not include booking data.',
+      );
+    }
+
+    return FirestoreModelConverter.bookingFromFirestore(
+      Map<String, dynamic>.from(rawBooking),
+    );
   }
 
   static Map<String, dynamic> _decodeJsonMap(String rawBody) {

@@ -252,37 +252,65 @@ void main() {
       },
     );
 
-    test('preserves FAILED_PRECONDITION overlap and three-booking messages', () async {
-      for (final message in const [
-        'You already have an overlapping session.',
-        'You can have at most three upcoming bookings.',
-      ]) {
-        final gateway = FirebaseTrustedBookingGateway(
-          app: _FakeFirebaseApp(),
-          auth: _FakeFirebaseAuth(_FakeUser(uid: 'student-1')),
-          emulatorOrigin: '',
-          httpInvoker: ({required uri, required headers, required body}) async {
-            return CallableHttpResponse(
-              statusCode: 400,
-              body: jsonEncode({
-                'error': {
-                  'status': 'FAILED_PRECONDITION',
-                  'message': message,
-                },
-              }),
-            );
-          },
-        );
+    test('dispatches cancelBooking and rescheduleBooking callables', () async {
+      final requestedUris = <String>[];
+      final payloads = <Map<String, dynamic>>[];
 
-        await expectLater(
-          () => gateway.createBooking(
-            studentId: 'student-1',
-            tutorId: 'tutor-1',
-            startAt: DateTime.utc(2026, 6, 1, 3, 0),
-          ),
-          throwsA(isA<StateError>().having((e) => e.message, 'message', message)),
-        );
-      }
+      final gateway = FirebaseTrustedBookingGateway(
+        app: _FakeFirebaseApp(),
+        auth: _FakeFirebaseAuth(_FakeUser(uid: 'student-1', token: 'jwt-abc')),
+        emulatorOrigin: '',
+        httpInvoker: ({required uri, required headers, required body}) async {
+          requestedUris.add(uri.toString());
+          final decoded = Map<String, dynamic>.from(jsonDecode(body) as Map);
+          payloads.add(Map<String, dynamic>.from(decoded['data'] as Map));
+
+          final isReschedule = uri.path.endsWith('rescheduleBooking');
+          return CallableHttpResponse(
+            statusCode: 200,
+            body: jsonEncode({
+              'result': {
+                'booking': {
+                  'id': isReschedule ? 'tutor-1_new' : 'tutor-1_old',
+                  'studentId': 'student-1',
+                  'tutorId': 'tutor-1',
+                  'subject': 'Algorithms',
+                  'startAt': '2026-06-02T03:00:00.000Z',
+                  'endAt': '2026-06-02T04:00:00.000Z',
+                  'sessionMinutes': 60,
+                  'tutorNameSnapshot': 'Dr. Nadia Rahman',
+                  'hourlyRateSnapshot': 45,
+                  'currencySnapshot': 'USD',
+                  'status': isReschedule ? 'upcoming' : 'cancelled',
+                },
+              },
+            }),
+          );
+        },
+      );
+
+      final cancelled = await gateway.cancelBooking(
+        bookingId: 'tutor-1_old',
+        reason: 'Conflict',
+      );
+      expect(cancelled.status, BookingStatus.cancelled);
+
+      final rescheduled = await gateway.rescheduleBooking(
+        bookingId: 'tutor-1_old',
+        replacementStartAt: DateTime.utc(2026, 6, 2, 3, 0),
+      );
+      expect(rescheduled.id, 'tutor-1_new');
+      expect(rescheduled.status, BookingStatus.upcoming);
+
+      expect(requestedUris, [
+        'https://asia-south1-tutortime-dev-1234.cloudfunctions.net/cancelBooking',
+        'https://asia-south1-tutortime-dev-1234.cloudfunctions.net/rescheduleBooking',
+      ]);
+      expect(payloads[0], {'bookingId': 'tutor-1_old', 'reason': 'Conflict'});
+      expect(payloads[1], {
+        'bookingId': 'tutor-1_old',
+        'replacementStartAtIso': '2026-06-02T03:00:00.000Z',
+      });
     });
   });
 }

@@ -17,11 +17,15 @@ class _SpyTrustedBookingGateway implements TrustedBookingGateway {
 
   final Booking Function() result;
   int calls = 0;
+  int cancelCalls = 0;
+  int rescheduleCalls = 0;
   String? lastStudentId;
   String? lastTutorId;
+  String? lastBookingId;
   DateTime? lastStartAt;
   String? lastSubject;
   String? lastNote;
+  String? lastReason;
 
   @override
   Future<Booking> createBooking({
@@ -36,6 +40,30 @@ class _SpyTrustedBookingGateway implements TrustedBookingGateway {
     lastTutorId = tutorId;
     lastStartAt = startAt;
     lastSubject = subject;
+    lastNote = note;
+    return result();
+  }
+
+  @override
+  Future<Booking> cancelBooking({
+    required String bookingId,
+    String? reason,
+  }) async {
+    cancelCalls += 1;
+    lastBookingId = bookingId;
+    lastReason = reason;
+    return result();
+  }
+
+  @override
+  Future<Booking> rescheduleBooking({
+    required String bookingId,
+    required DateTime replacementStartAt,
+    String? note,
+  }) async {
+    rescheduleCalls += 1;
+    lastBookingId = bookingId;
+    lastStartAt = replacementStartAt;
     lastNote = note;
     return result();
   }
@@ -514,46 +542,61 @@ void main() {
       );
     });
 
-    test(
-      'delegates booking creation to TrustedBookingGateway without direct client writes',
-      () async {
-        final remoteBooking = fixture.existingBooking(
-          id: 'tutor-1_${fixture.firstSlot.microsecondsSinceEpoch}',
-          studentId: 'student-1',
-          tutorId: 'tutor-1',
-          startAt: fixture.firstSlot,
-        );
-        final gateway = _SpyTrustedBookingGateway(result: () => remoteBooking);
+    test('delegates booking creation to TrustedBookingGateway without direct client writes', () async {
+      final remoteBooking = fixture.existingBooking(
+        id: 'tutor-1_${fixture.firstSlot.microsecondsSinceEpoch}',
+        studentId: 'student-1',
+        tutorId: 'tutor-1',
+        startAt: fixture.firstSlot,
+      );
+      final gateway = _SpyTrustedBookingGateway(result: () => remoteBooking);
 
-        final remoteService = BookingService(
-          bookingRepository: fixture.bookingRepository,
-          availabilityRepository: fixture.availabilityRepository,
-          tutorRepository: fixture.tutorRepository,
-          tutorNames: const {},
-          trustedGateway: gateway,
-          clock: () => fixture.now,
-        );
+      final remoteService = BookingService(
+        bookingRepository: fixture.bookingRepository,
+        availabilityRepository: fixture.availabilityRepository,
+        tutorRepository: fixture.tutorRepository,
+        tutorNames: const {},
+        trustedGateway: gateway,
+        clock: () => fixture.now,
+      );
 
-        final created = await remoteService.createBooking(
-          studentId: ' student-1 ',
-          tutorId: ' tutor-1 ',
-          startAt: fixture.firstSlot,
-          subject: 'Mathematics',
-          note: 'Practice trees',
-        );
+      final created = await remoteService.createBooking(
+        studentId: ' student-1 ',
+        tutorId: ' tutor-1 ',
+        startAt: fixture.firstSlot,
+        subject: 'Mathematics',
+        note: 'Practice trees',
+      );
 
-        expect(created.id, remoteBooking.id);
-        expect(gateway.calls, 1);
-        expect(gateway.lastStudentId, 'student-1');
-        expect(gateway.lastTutorId, 'tutor-1');
-        expect(gateway.lastStartAt, fixture.firstSlot.toUtc());
-        expect(gateway.lastSubject, 'Mathematics');
-        expect(gateway.lastNote, 'Practice trees');
-        expect(
-          await fixture.bookingRepository.getBookingsForStudent('student-1'),
-          isEmpty,
-        );
-      },
-    );
+      expect(created.id, remoteBooking.id);
+      expect(gateway.calls, 1);
+      expect(gateway.lastStudentId, 'student-1');
+      expect(gateway.lastTutorId, 'tutor-1');
+      expect(gateway.lastStartAt, fixture.firstSlot.toUtc());
+      expect(gateway.lastSubject, 'Mathematics');
+      expect(gateway.lastNote, 'Practice trees');
+      expect(
+        await fixture.bookingRepository.getBookingsForStudent('student-1'),
+        isEmpty,
+      );
+
+      await remoteService.cancelByStudent(
+        bookingId: remoteBooking.id,
+        studentId: 'student-1',
+        reason: 'Family emergency',
+      );
+      expect(gateway.cancelCalls, 1);
+      expect(gateway.lastBookingId, remoteBooking.id);
+      expect(gateway.lastReason, 'Family emergency');
+
+      await remoteService.reschedule(
+        bookingId: remoteBooking.id,
+        studentId: 'student-1',
+        replacementStartAt: fixture.secondSlot,
+      );
+      expect(gateway.rescheduleCalls, 1);
+      expect(gateway.lastBookingId, remoteBooking.id);
+      expect(gateway.lastStartAt, fixture.secondSlot.toUtc());
+    });
   });
 }

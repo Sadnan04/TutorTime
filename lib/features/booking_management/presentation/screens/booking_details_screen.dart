@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/domain/booking.dart';
 import '../../../../core/domain/booking_event.dart';
+import '../../../../core/domain/booking_event_type.dart';
 import '../../../../core/domain/booking_status.dart';
 import '../../../../core/domain/repositories/booking_repository.dart';
+import '../../../../core/providers/auth_scope.dart';
 import '../../../../core/providers/booking_scope.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../widgets/booking_status_chip.dart';
@@ -14,19 +16,28 @@ class BookingDetailsScreen extends StatefulWidget {
     super.key,
     required this.booking,
     this.repository,
+    this.clock,
   });
 
   final Booking booking;
   final BookingRepository? repository;
+  final DateTime Function()? clock;
 
   @override
   State<BookingDetailsScreen> createState() => _BookingDetailsScreenState();
 }
 
 class _BookingDetailsScreenState extends State<BookingDetailsScreen> {
+  late Booking _booking;
   Future<List<BookingEvent>>? _eventsFuture;
+  bool _isMutating = false;
+  String? _actionError;
 
-  Booking get booking => widget.booking;
+  @override
+  void initState() {
+    super.initState();
+    _booking = widget.booking;
+  }
 
   @override
   void didChangeDependencies() {
@@ -37,11 +48,11 @@ class _BookingDetailsScreenState extends State<BookingDetailsScreen> {
   Future<List<BookingEvent>> _fetchEvents() {
     final bookingProvider = BookingScope.maybeOf(context);
     if (bookingProvider != null) {
-      return bookingProvider.getBookingEvents(booking.id);
+      return bookingProvider.getBookingEvents(_booking.id);
     }
     final repository = widget.repository;
     if (repository != null) {
-      return repository.getBookingEvents(booking.id);
+      return repository.getBookingEvents(_booking.id);
     }
     return Future.value(const <BookingEvent>[]);
   }
@@ -61,7 +72,12 @@ class _BookingDetailsScreenState extends State<BookingDetailsScreen> {
         .formatTimeOfDay(TimeOfDay.fromDateTime(date.toLocal()));
   }
 
-  Future<void> _showCancellationDialog(BuildContext context) async {
+  String _resolveStudentId() {
+    return AuthScope.maybeOf(context)?.currentUser?.id.trim() ??
+        _booking.studentId;
+  }
+
+  Future<void> _cancelBooking() async {
     final reason = await showDialog<String>(
       context: context,
       builder: (dialogContext) => const CancellationReasonDialog(
@@ -71,7 +87,7 @@ class _BookingDetailsScreenState extends State<BookingDetailsScreen> {
       ),
     );
 
-    if (reason == null || !context.mounted) return;
+    if (reason == null || !mounted) return;
 
     final confirmed = await showDialog<bool>(
       context: context,
@@ -79,7 +95,7 @@ class _BookingDetailsScreenState extends State<BookingDetailsScreen> {
         title: const Text('Confirm cancellation'),
         content: Text(
           'Cancellation reason: $reason\n\n'
-          'This is a prototype. No booking changes will be saved.',
+          'Are you sure you want to cancel this session?',
         ),
         actions: [
           TextButton(
@@ -94,31 +110,78 @@ class _BookingDetailsScreenState extends State<BookingDetailsScreen> {
       ),
     );
 
-    if (confirmed == true && context.mounted) {
+    if (confirmed != true || !mounted) return;
+
+    final bookingProvider = BookingScope.maybeOf(context);
+    if (bookingProvider == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Prototype only: cancellation was not saved.'),
+          content: Text('Booking service unavailable to save changes.'),
         ),
       );
+      return;
+    }
+
+    setState(() {
+      _isMutating = true;
+      _actionError = null;
+    });
+
+    try {
+      await bookingProvider.cancelByStudent(
+        bookingId: _booking.id,
+        studentId: _resolveStudentId(),
+        reason: reason,
+      );
+      if (!mounted) return;
+      final refreshed =
+          await bookingProvider.getBookingById(_booking.id) ??
+          _booking.copyWith(status: BookingStatus.cancelled);
+      if (!mounted) return;
+      setState(() {
+        _booking = refreshed;
+        _eventsFuture = _fetchEvents();
+      });
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Booking cancelled.')));
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _actionError = error.toString().replaceFirst('Bad state: ', '');
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _isMutating = false);
+      }
     }
   }
 
-  Future<void> _showRescheduleDialog(BuildContext context) async {
+  Future<void> _rescheduleBooking() async {
+    final nowLocal = (widget.clock ?? DateTime.now)().toLocal();
+    final initialDate = _booking.startAt.toLocal().add(const Duration(days: 1));
     final selectedDate = await showDatePicker(
       context: context,
-      initialDate: booking.startAt.toLocal().add(const Duration(days: 1)),
-      firstDate: DateTime.now(),
-      lastDate: DateTime.now().add(const Duration(days: 90)),
+      initialDate: initialDate.isAfter(nowLocal) ? initialDate : nowLocal,
+      firstDate: DateUtils.dateOnly(nowLocal),
+      lastDate: nowLocal.add(const Duration(days: 90)),
     );
 
-    if (selectedDate == null || !context.mounted) return;
+    if (selectedDate == null || !mounted) return;
 
     final selectedTime = await showTimePicker(
       context: context,
-      initialTime: TimeOfDay.fromDateTime(booking.startAt.toLocal()),
+      initialTime: TimeOfDay.fromDateTime(_booking.startAt.toLocal()),
     );
 
-    if (selectedTime == null || !context.mounted) return;
+    if (selectedTime == null || !mounted) return;
+
+    final proposedLocal = DateTime(
+      selectedDate.year,
+      selectedDate.month,
+      selectedDate.day,
+      selectedTime.hour,
+      selectedTime.minute,
+    );
 
     final confirmed = await showDialog<bool>(
       context: context,
@@ -127,7 +190,7 @@ class _BookingDetailsScreenState extends State<BookingDetailsScreen> {
         content: Text(
           'Proposed date: ${_formatDate(context, selectedDate)}\n'
           'Proposed time: ${selectedTime.format(context)}\n\n'
-          'This is a prototype. No booking changes will be saved.',
+          'Confirm moving your session to this new time?',
         ),
         actions: [
           TextButton(
@@ -142,22 +205,61 @@ class _BookingDetailsScreenState extends State<BookingDetailsScreen> {
       ),
     );
 
-    if (confirmed == true && context.mounted) {
+    if (confirmed != true || !mounted) return;
+
+    final bookingProvider = BookingScope.maybeOf(context);
+    if (bookingProvider == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Prototype only: rescheduling was not saved.'),
+          content: Text('Booking service unavailable to save changes.'),
         ),
       );
+      return;
+    }
+
+    setState(() {
+      _isMutating = true;
+      _actionError = null;
+    });
+
+    try {
+      final replacement = await bookingProvider.reschedule(
+        bookingId: _booking.id,
+        studentId: _resolveStudentId(),
+        replacementStartAt: proposedLocal.toUtc(),
+      );
+      if (!mounted) return;
+      if (replacement != null) {
+        setState(() {
+          _booking = replacement;
+          _eventsFuture = _fetchEvents();
+        });
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Booking rescheduled.')));
+      }
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _actionError = error.toString().replaceFirst('Bad state: ', '');
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _isMutating = false);
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final canManage = booking.status == BookingStatus.upcoming;
-    final tutorDisplayName = booking.tutorNameSnapshot.trim().isEmpty
+    final nowUtc = (widget.clock ?? DateTime.now)().toUtc();
+    final canManage = _booking.status == BookingStatus.upcoming;
+    final canCancelNow =
+        _booking.startAt.toUtc().difference(nowUtc) >= const Duration(hours: 2);
+    final tutorDisplayName = _booking.tutorNameSnapshot.trim().isEmpty
         ? 'Unknown user'
-        : booking.tutorNameSnapshot.trim();
+        : _booking.tutorNameSnapshot.trim();
 
     return Scaffold(
       appBar: AppBar(title: const Text('Booking Details')),
@@ -174,26 +276,26 @@ class _BookingDetailsScreenState extends State<BookingDetailsScreen> {
                     children: [
                       Expanded(
                         child: Text(
-                          booking.subject,
+                          _booking.subject,
                           style: theme.textTheme.titleLarge,
                         ),
                       ),
-                      BookingStatusChip(status: booking.status),
+                      BookingStatusChip(status: _booking.status),
                     ],
                   ),
                   const SizedBox(height: AppSpacing.md),
                   _detailRow('Tutor', tutorDisplayName),
-                  _detailRow('Date', _formatDate(context, booking.startAt)),
+                  _detailRow('Date', _formatDate(context, _booking.startAt)),
                   _detailRow(
                     'Time',
-                    '${_formatTime(context, booking.startAt)} - '
-                        '${_formatTime(context, booking.endAt)}',
+                    '${_formatTime(context, _booking.startAt)} - '
+                        '${_formatTime(context, _booking.endAt)}',
                   ),
-                  _detailRow('Duration', '${booking.sessionMinutes} minutes'),
+                  _detailRow('Duration', '${_booking.sessionMinutes} minutes'),
                   _detailRow(
                     'Hourly rate',
-                    '${booking.currencySnapshot} '
-                        '${booking.hourlyRateSnapshot}',
+                    '${_booking.currencySnapshot} '
+                        '${_booking.hourlyRateSnapshot}',
                   ),
                 ],
               ),
@@ -234,28 +336,56 @@ class _BookingDetailsScreenState extends State<BookingDetailsScreen> {
                 return const Text('No booking history available.');
               }
 
-              return Card(
-                child: Column(
-                  children: events.map((event) {
-                    final eventName = event.eventType.name.replaceAllMapped(
-                      RegExp(r'([A-Z])'),
-                      (match) => ' ${match.group(1)}',
-                    );
+              final tutorCancelReasons = events
+                  .where(
+                    (event) =>
+                        event.eventType == BookingEventType.bookingCancelled &&
+                        event.actorId == _booking.tutorId &&
+                        event.reason != null &&
+                        event.reason!.trim().isNotEmpty,
+                  )
+                  .map((event) => event.reason!.trim())
+                  .toList();
 
-                    return ListTile(
-                      leading: const Icon(Icons.history),
-                      title: Text(eventName),
-                      subtitle: Text(
-                        [
-                          _formatDate(context, event.occurredAt),
-                          if (event.reason != null &&
-                              event.reason!.trim().isNotEmpty)
-                            'Reason: ${event.reason}',
-                        ].join('\n'),
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (tutorCancelReasons.isNotEmpty) ...[
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(AppSpacing.md),
+                        child: Text(
+                          'Tutor cancellation note: ${tutorCancelReasons.last}',
+                          style: theme.textTheme.bodyMedium,
+                        ),
                       ),
-                    );
-                  }).toList(),
-                ),
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                  ],
+                  Card(
+                    child: Column(
+                      children: events.map((event) {
+                        final eventName = event.eventType.name.replaceAllMapped(
+                          RegExp(r'([A-Z])'),
+                          (match) => ' ${match.group(1)}',
+                        );
+
+                        return ListTile(
+                          leading: const Icon(Icons.history),
+                          title: Text(eventName),
+                          subtitle: Text(
+                            [
+                              _formatDate(context, event.occurredAt),
+                              if (event.reason != null &&
+                                  event.reason!.trim().isNotEmpty)
+                                'Reason: ${event.reason}',
+                            ].join('\n'),
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                  ),
+                ],
               );
             },
           ),
@@ -263,26 +393,44 @@ class _BookingDetailsScreenState extends State<BookingDetailsScreen> {
             const SizedBox(height: AppSpacing.lg),
             Text('Manage Booking', style: theme.textTheme.titleMedium),
             const SizedBox(height: AppSpacing.sm),
+            if (_actionError != null) ...[
+              Card(
+                color: theme.colorScheme.errorContainer,
+                child: Padding(
+                  padding: const EdgeInsets.all(AppSpacing.md),
+                  child: Text(
+                    _actionError!,
+                    style: TextStyle(color: theme.colorScheme.onErrorContainer),
+                  ),
+                ),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+            ],
             OutlinedButton.icon(
-              onPressed: () => _showRescheduleDialog(context),
+              onPressed: _isMutating ? null : _rescheduleBooking,
               icon: const Icon(Icons.calendar_month_outlined),
-              label: const Text('Reschedule session'),
+              label: Text(
+                _isMutating ? 'Updating booking...' : 'Reschedule session',
+              ),
             ),
             const SizedBox(height: AppSpacing.sm),
             OutlinedButton.icon(
-              onPressed: () => _showCancellationDialog(context),
+              onPressed: (_isMutating || !canCancelNow) ? null : _cancelBooking,
               icon: const Icon(Icons.cancel_outlined),
               label: const Text('Request cancellation'),
               style: OutlinedButton.styleFrom(
                 foregroundColor: theme.colorScheme.error,
               ),
             ),
-            const SizedBox(height: AppSpacing.sm),
-            Text(
-              'Prototype actions only. Changes are not saved.',
-              style: theme.textTheme.bodySmall,
-              textAlign: TextAlign.center,
-            ),
+            if (!canCancelNow) ...[
+              const SizedBox(height: AppSpacing.xs),
+              Text(
+                'Cancellation is disabled within 2 hours of start time.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.error,
+                ),
+              ),
+            ],
           ],
         ],
       ),

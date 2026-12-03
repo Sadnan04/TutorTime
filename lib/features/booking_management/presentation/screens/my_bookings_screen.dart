@@ -360,6 +360,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
                 builder: (_) => BookingDetailsScreen(
                   booking: booking,
                   repository: widget.repository,
+                  clock: widget.clock,
                 ),
               ),
             );
