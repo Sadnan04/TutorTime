@@ -20,10 +20,7 @@ class TutorDiscoveryProvider extends ChangeNotifier {
   String? get errorMessage => _errorMessage;
   bool get isEmpty => !_isLoading && _tutors.isEmpty && _errorMessage == null;
 
-  Future<void> loadTutors({
-    String searchQuery = '',
-    String? subject,
-  }) async {
+  Future<void> loadTutors({String searchQuery = '', String? subject}) async {
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
@@ -44,6 +41,14 @@ class TutorDiscoveryProvider extends ChangeNotifier {
   }
 
   void clearError() {
+    _errorMessage = null;
+    notifyListeners();
+  }
+
+  void reset() {
+    _tutors = const [];
+    _availableSubjects = const [];
+    _isLoading = false;
     _errorMessage = null;
     notifyListeners();
   }

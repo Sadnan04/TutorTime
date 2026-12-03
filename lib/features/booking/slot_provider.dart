@@ -69,4 +69,11 @@ class SlotProvider extends ChangeNotifier {
     _errorMessage = null;
     notifyListeners();
   }
+
+  void reset() {
+    _slots = const [];
+    _isLoading = false;
+    _errorMessage = null;
+    notifyListeners();
+  }
 }

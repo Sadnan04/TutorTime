@@ -84,6 +84,23 @@ void main() {
         await dependencies.providers.tutorDiscovery.loadTutors();
         expect(dependencies.providers.tutorDiscovery.tutors, isNotEmpty);
 
+        await dependencies.providers.availability.loadAvailability('tutor-001');
+        expect(
+          dependencies.providers.availability.weeklyAvailability,
+          isNotEmpty,
+        );
+
+        await dependencies.providers.slot.generateSlots(
+          tutorId: 'tutor-001',
+          now: DateTime.utc(2027, 1, 1),
+        );
+        expect(dependencies.providers.slot.slots, isNotEmpty);
+
+        await dependencies.providers.auth.signOut();
+        expect(dependencies.providers.tutorDiscovery.tutors, isEmpty);
+        expect(dependencies.providers.availability.weeklyAvailability, isEmpty);
+        expect(dependencies.providers.slot.slots, isEmpty);
+
         final app = await buildLocalTutorTimeApp();
         expect(app, isA<TutorTimeApp>());
       },

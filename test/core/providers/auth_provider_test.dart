@@ -231,5 +231,58 @@ void main() {
 
       expect(authProvider.errorMessage, isNull);
     });
+
+    test('initialize restores signed-in user and sets isInitialized', () async {
+      await authRepository.register(
+        name: 'Restored Student',
+        email: 'restored@example.com',
+        password: 'password123',
+        role: 'student',
+      );
+
+      final restoredProvider = AuthProvider(
+        authRepository: authRepository,
+        studentRepository: studentRepository,
+        tutorRepository: tutorRepository,
+      );
+      expect(restoredProvider.isInitialized, isFalse);
+
+      await restoredProvider.initialize();
+
+      expect(restoredProvider.isInitialized, isTrue);
+      expect(restoredProvider.isAuthenticated, isTrue);
+      expect(restoredProvider.currentUser?.email, 'restored@example.com');
+      restoredProvider.dispose();
+    });
+
+    test('signOut clears error and invokes onSignedOut callback', () async {
+      var callbackCount = 0;
+      authProvider.onSignedOut = () => callbackCount++;
+
+      await authProvider.register(
+        name: 'Student One',
+        email: 'student@example.com',
+        password: 'password123',
+        role: 'student',
+      );
+      await authProvider.saveTutorProfile(
+        const TutorProfile(
+          userId: 'other',
+          subjects: ['Math'],
+          biography: 'Bio',
+          sessionMinutes: 60,
+          hourlyRate: 500,
+          currency: 'BDT',
+        ),
+      );
+      expect(authProvider.errorMessage, isNotNull);
+
+      final signedOut = await authProvider.signOut();
+
+      expect(signedOut, isTrue);
+      expect(callbackCount, 1);
+      expect(authProvider.currentUser, isNull);
+      expect(authProvider.errorMessage, isNull);
+    });
   });
 }

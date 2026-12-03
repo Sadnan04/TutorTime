@@ -13,28 +13,42 @@ class AuthProvider extends ChangeNotifier {
     required AuthRepository authRepository,
     required StudentRepository studentRepository,
     required TutorRepository tutorRepository,
+    VoidCallback? onSignedOut,
   }) {
-    return AuthProvider._(authRepository, studentRepository, tutorRepository);
+    return AuthProvider._(
+      authRepository,
+      studentRepository,
+      tutorRepository,
+      onSignedOut,
+    );
   }
 
   AuthProvider._(
     this._authRepository,
     this._studentRepository,
     this._tutorRepository,
+    this._onSignedOut,
   );
 
   final AuthRepository _authRepository;
   final StudentRepository _studentRepository;
   final TutorRepository _tutorRepository;
+  VoidCallback? _onSignedOut;
 
   AppUser? _currentUser;
   bool _isLoading = false;
+  bool _isInitialized = false;
   String? _errorMessage;
 
   AppUser? get currentUser => _currentUser;
   bool get isLoading => _isLoading;
+  bool get isInitialized => _isInitialized;
   bool get isAuthenticated => _currentUser != null;
   String? get errorMessage => _errorMessage;
+
+  set onSignedOut(VoidCallback? callback) {
+    _onSignedOut = callback;
+  }
 
   void clearError() {
     _errorMessage = null;
@@ -81,6 +95,7 @@ class AuthProvider extends ChangeNotifier {
     } catch (error) {
       _setError(error);
     } finally {
+      _isInitialized = true;
       _finishLoading();
     }
   }
@@ -93,6 +108,7 @@ class AuthProvider extends ChangeNotifier {
         email: email,
         password: password,
       );
+      _isInitialized = true;
       return true;
     } catch (error) {
       _setError(error);
@@ -117,6 +133,7 @@ class AuthProvider extends ChangeNotifier {
         password: password,
         role: role,
       );
+      _isInitialized = true;
       return true;
     } catch (error) {
       _setError(error);
@@ -132,6 +149,9 @@ class AuthProvider extends ChangeNotifier {
     try {
       await _authRepository.signOut();
       _currentUser = null;
+      _errorMessage = null;
+      _isInitialized = true;
+      _onSignedOut?.call();
       return true;
     } catch (error) {
       _setError(error);

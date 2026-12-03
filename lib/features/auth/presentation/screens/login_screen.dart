@@ -1,12 +1,10 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/providers/auth_scope.dart';
-import '../../../../core/domain/user_role.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_text_field.dart';
-import '../../../navigation/presentation/screens/student_dashboard_screen.dart';
-import '../../../navigation/presentation/screens/tutor_dashboard_screen.dart';
+import '../../../navigation/presentation/widgets/role_navigation.dart';
 import '../widgets/auth_header.dart';
 import '../widgets/password_field.dart';
 import 'registration_screen.dart';
@@ -59,16 +57,7 @@ class _LoginScreenState extends State<LoginScreen> {
     if (!mounted) return;
 
     if (success) {
-      final user = auth.currentUser!;
-
-      final dashboard = user.role == UserRole.student
-          ? const StudentDashboardScreen()
-          : const TutorDashboardScreen();
-
-      Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute<void>(builder: (_) => dashboard),
-        (route) => false,
-      );
+      navigateToRoleDashboard(context, auth.currentUser!.role);
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(

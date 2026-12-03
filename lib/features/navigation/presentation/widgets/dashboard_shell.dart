@@ -1,8 +1,11 @@
-
 import 'package:flutter/material.dart';
 
 import '../../../../core/providers/auth_scope.dart';
-import '../screens/role_selection_screen.dart';
+import '../../../../core/providers/availability_scope.dart';
+import '../../../../core/providers/booking_scope.dart';
+import '../../../../core/providers/slot_scope.dart';
+import '../../../../core/providers/tutor_discovery_scope.dart';
+import 'role_navigation.dart';
 
 class DashboardDestination {
   const DashboardDestination({
@@ -51,10 +54,13 @@ class _DashboardShellState extends State<DashboardShell> {
     if (!mounted) return;
 
     if (success) {
+      TutorDiscoveryScope.maybeOf(context)?.reset();
+      AvailabilityScope.maybeOf(context)?.reset();
+      SlotScope.maybeOf(context)?.reset();
+      BookingScope.maybeOf(context)?.reset();
+
       Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute<void>(
-          builder: (_) => const RoleSelectionScreen(),
-        ),
+        MaterialPageRoute<void>(builder: (_) => const AuthGate()),
         (route) => false,
       );
     } else {
