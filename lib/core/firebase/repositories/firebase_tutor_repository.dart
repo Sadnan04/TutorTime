@@ -77,14 +77,21 @@ class FirebaseTutorRepository implements PaginatedTutorRepository {
       }
 
       final snapshots = await Future.wait(
-        uniqueIds.map(
-          (id) =>
-              _firestore.collection(FirestoreCollections.users).doc(id).get(),
-        ),
+        uniqueIds.map((id) async {
+          try {
+            return await _firestore
+                .collection(FirestoreCollections.users)
+                .doc(id)
+                .get();
+          } on FirebaseException {
+            return null;
+          }
+        }),
       );
 
       final result = <String, AppUser>{};
       for (final doc in snapshots) {
+        if (doc == null) continue;
         final data = doc.data();
         if (!doc.exists || data == null) continue;
         try {

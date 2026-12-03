@@ -7,6 +7,7 @@
     "lint": "tsc --noEmit",
     "build": "tsc",
     "test": "node --test lib/__tests__/*.test.js",
+    "test:rules": "firebase emulators:exec --config ../firebase.json --only firestore --project tutortime-dev-1234 \"node --test rules-tests/firestore.rules.test.js\"",
     "serve": "npm run build && firebase emulators:start --only functions",
     "deploy": "firebase deploy --only functions"
   },
@@ -18,6 +19,7 @@
     "firebase-functions": "^6.1.1"
   },
   "devDependencies": {
+    "@firebase/rules-unit-testing": "^5.0.2",
     "@types/node": "^20.17.12",
     "typescript": "^5.7.2"
   },

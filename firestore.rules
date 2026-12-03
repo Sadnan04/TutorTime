@@ -1,0 +1,450 @@
+rules_version = '2';
+
+// =============================================================================
+// Assumed Data Model
+// =============================================================================
+//
+// This security rules file assumes the following Cloud Firestore data model:
+//
+// Collection: users
+// Document ID: {userId} (Firebase Auth UID)
+// Fields:
+//   - id: string (required, immutable, == userId, 1..128 chars)
+//   - name: string (required, 1..100 chars)
+//   - email: string (required, immutable, valid email format, <= 200 chars)
+//   - role: string (required, immutable, 'student' | 'tutor')
+//   - createdAt: timestamp (required, immutable)
+//   - updatedAt: timestamp (required)
+//
+// Collection: students
+// Document ID: {userId} (Firebase Auth UID of student)
+// Fields:
+//   - userId: string (required, immutable, == userId, 1..128 chars)
+//   - educationLevel: string (required, <= 120 chars)
+//   - learningGoals: list<string> (required, <= 20 items, each 1..120 chars)
+//   - updatedAt: timestamp (required)
+//
+// Collection: tutors
+// Document ID: {tutorId} (Firebase Auth UID of tutor)
+// Fields:
+//   - userId: string (required, immutable, == tutorId, 1..128 chars)
+//   - subjects: list<string> (required, 1..20 items, each 1..100 chars)
+//   - biography: string (required, <= 1000 chars)
+//   - sessionMinutes: int (required, 30 | 60)
+//   - hourlyRate: number (required, >= 0)
+//   - currency: string (required, 1..10 chars)
+//   - updatedAt: timestamp (required)
+//
+// Collection: weekly_availability
+// Document ID: {docId} (== '{tutorId}_{dayOfWeek}')
+// Fields:
+//   - tutorId: string (required, immutable, == request.auth.uid, 1..128 chars)
+//   - dayOfWeek: int (required, immutable, 1..7)
+//   - timeZoneId: string (required, 1..64 chars, IANA timezone ID)
+//   - intervals: list<map> (required, <= 12 items; each {startMinute: int, endMinute: int} with 0 <= startMinute < endMinute <= 1440)
+//   - updatedAt: timestamp (required)
+//
+// Collection: time_offs
+// Document ID: {timeOffId}
+// Fields:
+//   - id: string (required, immutable, == timeOffId, 1..128 chars)
+//   - tutorId: string (required, immutable, == request.auth.uid, 1..128 chars)
+//   - startAt: timestamp (required)
+//   - endAt: timestamp (required, > startAt)
+//   - reason: string | null (optional, <= 300 chars when non-null)
+//   - updatedAt: timestamp (required)
+//
+// Collection: bookings (Admin SDK / Cloud Functions writes only)
+// Document ID: {bookingId} (deterministic '{tutorId}_{utcStartMillis}')
+// Fields:
+//   - id: string
+//   - studentId: string
+//   - tutorId: string
+//   - subject: string
+//   - startAt: timestamp
+//   - endAt: timestamp
+//   - sessionMinutes: int
+//   - tutorNameSnapshot: string
+//   - hourlyRateSnapshot: number
+//   - currencySnapshot: string
+//   - status: string
+//   - note: string | null (optional)
+//   - cancellationReason: string | null (optional)
+//   - cancelledBy: string | null (optional)
+//   - updatedAt: timestamp
+//
+// Subcollection: bookings/{bookingId}/history (Admin SDK / Cloud Functions writes only)
+// Document ID: {historyId}
+// Fields: Archived snapshot of prior booking document + archivedAt, archivedOrder
+//
+// Collection: booking_events (Admin SDK / Cloud Functions writes only)
+// Document ID: {eventId}
+// Fields:
+//   - id: string
+//   - bookingId: string
+//   - actorId: string
+//   - eventType: string
+//   - lifecycleAction: string
+//   - rebooked: bool
+//   - occurredAt: timestamp
+//   - serverTimestamp: timestamp
+//   - reason: string | null
+//
+// Collection: student_booking_guards (Backend transaction coordination only)
+// Document ID: {studentId}
+// Client access strictly denied.
+//
+// =============================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // =========================================================================
+    // Helper Functions
+    // =========================================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function userDocExists(uid) {
+      return exists(/databases/$(database)/documents/users/$(uid));
+    }
+
+    function hasUserRole(role) {
+      return isAuthenticated() &&
+             userDocExists(request.auth.uid) &&
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == role;
+    }
+
+    function isStudent() {
+      return hasUserRole('student');
+    }
+
+    function isTutor() {
+      return hasUserRole('tutor');
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+             email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidStringItem(item, minLen, maxLen) {
+      return item is string &&
+             item.size() >= minLen &&
+             item.size() <= maxLen;
+    }
+
+    function isValidStringList20(items, minCount, minItemLen, maxItemLen) {
+      return items is list &&
+             items.size() >= minCount &&
+             items.size() <= 20 &&
+             (items.size() <= 0 || isValidStringItem(items[0], minItemLen, maxItemLen)) &&
+             (items.size() <= 1 || isValidStringItem(items[1], minItemLen, maxItemLen)) &&
+             (items.size() <= 2 || isValidStringItem(items[2], minItemLen, maxItemLen)) &&
+             (items.size() <= 3 || isValidStringItem(items[3], minItemLen, maxItemLen)) &&
+             (items.size() <= 4 || isValidStringItem(items[4], minItemLen, maxItemLen)) &&
+             (items.size() <= 5 || isValidStringItem(items[5], minItemLen, maxItemLen)) &&
+             (items.size() <= 6 || isValidStringItem(items[6], minItemLen, maxItemLen)) &&
+             (items.size() <= 7 || isValidStringItem(items[7], minItemLen, maxItemLen)) &&
+             (items.size() <= 8 || isValidStringItem(items[8], minItemLen, maxItemLen)) &&
+             (items.size() <= 9 || isValidStringItem(items[9], minItemLen, maxItemLen)) &&
+             (items.size() <= 10 || isValidStringItem(items[10], minItemLen, maxItemLen)) &&
+             (items.size() <= 11 || isValidStringItem(items[11], minItemLen, maxItemLen)) &&
+             (items.size() <= 12 || isValidStringItem(items[12], minItemLen, maxItemLen)) &&
+             (items.size() <= 13 || isValidStringItem(items[13], minItemLen, maxItemLen)) &&
+             (items.size() <= 14 || isValidStringItem(items[14], minItemLen, maxItemLen)) &&
+             (items.size() <= 15 || isValidStringItem(items[15], minItemLen, maxItemLen)) &&
+             (items.size() <= 16 || isValidStringItem(items[16], minItemLen, maxItemLen)) &&
+             (items.size() <= 17 || isValidStringItem(items[17], minItemLen, maxItemLen)) &&
+             (items.size() <= 18 || isValidStringItem(items[18], minItemLen, maxItemLen)) &&
+             (items.size() <= 19 || isValidStringItem(items[19], minItemLen, maxItemLen));
+    }
+
+    function isValidAvailabilityInterval(interval) {
+      return interval is map &&
+             interval.keys().hasOnly(['startMinute', 'endMinute']) &&
+             interval.keys().hasAll(['startMinute', 'endMinute']) &&
+             interval.startMinute is int &&
+             interval.endMinute is int &&
+             interval.startMinute >= 0 &&
+             interval.endMinute <= 1440 &&
+             interval.startMinute < interval.endMinute;
+    }
+
+    function isValidAvailabilityIntervals12(intervals) {
+      return intervals is list &&
+             intervals.size() <= 12 &&
+             (intervals.size() <= 0 || isValidAvailabilityInterval(intervals[0])) &&
+             (intervals.size() <= 1 || isValidAvailabilityInterval(intervals[1])) &&
+             (intervals.size() <= 2 || isValidAvailabilityInterval(intervals[2])) &&
+             (intervals.size() <= 3 || isValidAvailabilityInterval(intervals[3])) &&
+             (intervals.size() <= 4 || isValidAvailabilityInterval(intervals[4])) &&
+             (intervals.size() <= 5 || isValidAvailabilityInterval(intervals[5])) &&
+             (intervals.size() <= 6 || isValidAvailabilityInterval(intervals[6])) &&
+             (intervals.size() <= 7 || isValidAvailabilityInterval(intervals[7])) &&
+             (intervals.size() <= 8 || isValidAvailabilityInterval(intervals[8])) &&
+             (intervals.size() <= 9 || isValidAvailabilityInterval(intervals[9])) &&
+             (intervals.size() <= 10 || isValidAvailabilityInterval(intervals[10])) &&
+             (intervals.size() <= 11 || isValidAvailabilityInterval(intervals[11]));
+    }
+
+    function isBookingParticipant(bookingData) {
+      return isAuthenticated() &&
+             (bookingData.studentId == request.auth.uid ||
+              bookingData.tutorId == request.auth.uid);
+    }
+
+    function parentBookingExists(bookingId) {
+      return exists(/databases/$(database)/documents/bookings/$(bookingId));
+    }
+
+    function isParentBookingParticipant(bookingId) {
+      return isAuthenticated() &&
+             parentBookingExists(bookingId) &&
+             isBookingParticipant(
+               get(/databases/$(database)/documents/bookings/$(bookingId)).data
+             );
+    }
+
+    // =========================================================================
+    // Domain Validators (Used in BOTH create and update rules)
+    // =========================================================================
+
+    function isValidUser(data, userId) {
+      return hasOnlyAllowedFields(['id', 'name', 'email', 'role', 'createdAt', 'updatedAt']) &&
+             hasRequiredFields(['id', 'name', 'email', 'role', 'createdAt', 'updatedAt']) &&
+             data.id is string &&
+             data.id == userId &&
+             data.id.size() >= 1 &&
+             data.id.size() <= 128 &&
+             data.name is string &&
+             data.name.size() >= 1 &&
+             data.name.size() <= 100 &&
+             data.email is string &&
+             data.email.size() <= 200 &&
+             isValidEmail(data.email) &&
+             data.role in ['student', 'tutor'] &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidStudentProfile(data, userId) {
+      return hasOnlyAllowedFields(['userId', 'educationLevel', 'learningGoals', 'updatedAt']) &&
+             hasRequiredFields(['userId', 'educationLevel', 'learningGoals', 'updatedAt']) &&
+             data.userId is string &&
+             data.userId == userId &&
+             data.userId.size() >= 1 &&
+             data.userId.size() <= 128 &&
+             data.educationLevel is string &&
+             data.educationLevel.size() <= 120 &&
+             isValidStringList20(data.learningGoals, 0, 1, 120) &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidTutorProfile(data, tutorId) {
+      return hasOnlyAllowedFields([
+               'userId',
+               'subjects',
+               'biography',
+               'sessionMinutes',
+               'hourlyRate',
+               'currency',
+               'updatedAt'
+             ]) &&
+             hasRequiredFields([
+               'userId',
+               'subjects',
+               'biography',
+               'sessionMinutes',
+               'hourlyRate',
+               'currency',
+               'updatedAt'
+             ]) &&
+             data.userId is string &&
+             data.userId == tutorId &&
+             data.userId.size() >= 1 &&
+             data.userId.size() <= 128 &&
+             isValidStringList20(data.subjects, 1, 1, 100) &&
+             data.biography is string &&
+             data.biography.size() <= 1000 &&
+             data.sessionMinutes is int &&
+             data.sessionMinutes in [30, 60] &&
+             data.hourlyRate is number &&
+             data.hourlyRate >= 0 &&
+             data.currency is string &&
+             data.currency.size() >= 1 &&
+             data.currency.size() <= 10 &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidWeeklyAvailability(data, docId) {
+      return hasOnlyAllowedFields(['tutorId', 'dayOfWeek', 'timeZoneId', 'intervals', 'updatedAt']) &&
+             hasRequiredFields(['tutorId', 'dayOfWeek', 'timeZoneId', 'intervals', 'updatedAt']) &&
+             data.tutorId is string &&
+             data.tutorId.size() >= 1 &&
+             data.tutorId.size() <= 128 &&
+             data.dayOfWeek is int &&
+             data.dayOfWeek >= 1 &&
+             data.dayOfWeek <= 7 &&
+             docId == data.tutorId + '_' + string(data.dayOfWeek) &&
+             data.timeZoneId is string &&
+             data.timeZoneId.size() >= 1 &&
+             data.timeZoneId.size() <= 64 &&
+             isValidAvailabilityIntervals12(data.intervals) &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidTimeOff(data, timeOffId) {
+      return hasOnlyAllowedFields(['id', 'tutorId', 'startAt', 'endAt', 'reason', 'updatedAt']) &&
+             hasRequiredFields(['id', 'tutorId', 'startAt', 'endAt', 'updatedAt']) &&
+             data.id is string &&
+             data.id == timeOffId &&
+             data.id.size() >= 1 &&
+             data.id.size() <= 128 &&
+             data.tutorId is string &&
+             data.tutorId.size() >= 1 &&
+             data.tutorId.size() <= 128 &&
+             data.startAt is timestamp &&
+             data.endAt is timestamp &&
+             data.endAt > data.startAt &&
+             (!('reason' in data) ||
+              data.reason == null ||
+              (data.reason is string && data.reason.size() <= 300)) &&
+             data.updatedAt is timestamp;
+    }
+
+    // =========================================================================
+    // Collection Rules
+    // =========================================================================
+
+    // 1. /users/{userId}
+    // - Own user doc readable by owner via `get`.
+    // - Tutor user docs readable by any signed-in user via `get` (tutor discovery).
+    // - Student user docs readable by authenticated tutors via `get` (TutorScheduleScreen
+    //   doc(id).get() lookup in FirebaseBookingRepository.getUserNamesByIds).
+    // - All `list` queries are denied so zero collection-wide user enumeration is possible.
+    match /users/{userId} {
+      allow get: if isOwner(userId) ||
+                    (isAuthenticated() && resource != null && resource.data.role == 'tutor') ||
+                    (isTutor() && resource != null && resource.data.role == 'student');
+      allow list: if false;
+      allow create: if isOwner(userId) &&
+                       isValidUser(request.resource.data, userId);
+      allow update: if isOwner(userId) &&
+                       isValidUser(request.resource.data, userId) &&
+                       areImmutableFieldsUnchanged(['id', 'role', 'email', 'createdAt']);
+      allow delete: if false;
+    }
+
+    // 2. /students/{userId}
+    // - Strictly private to the owning student.
+    match /students/{userId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) &&
+                       isStudent() &&
+                       isValidStudentProfile(request.resource.data, userId);
+      allow update: if isOwner(userId) &&
+                       isStudent() &&
+                       isValidStudentProfile(request.resource.data, userId) &&
+                       areImmutableFieldsUnchanged(['userId']);
+      allow delete: if false;
+    }
+
+    // 3. /tutors/{tutorId}
+    // - Readable by any signed-in user for tutor discovery.
+    // - Writable only by the owning authenticated tutor.
+    match /tutors/{tutorId} {
+      allow read: if isAuthenticated();
+      allow create: if isOwner(tutorId) &&
+                       isTutor() &&
+                       isValidTutorProfile(request.resource.data, tutorId);
+      allow update: if isOwner(tutorId) &&
+                       isTutor() &&
+                       isValidTutorProfile(request.resource.data, tutorId) &&
+                       areImmutableFieldsUnchanged(['userId']);
+      allow delete: if false;
+    }
+
+    // 4. /weekly_availability/{docId}
+    // - Readable by any signed-in user for slot generation.
+    // - Created/updated/deleted only by the owning authenticated tutor.
+    match /weekly_availability/{docId} {
+      allow read: if isAuthenticated();
+      allow create: if isTutor() &&
+                       request.resource.data.tutorId == request.auth.uid &&
+                       isValidWeeklyAvailability(request.resource.data, docId);
+      allow update: if isTutor() &&
+                       resource.data.tutorId == request.auth.uid &&
+                       isValidWeeklyAvailability(request.resource.data, docId) &&
+                       areImmutableFieldsUnchanged(['tutorId', 'dayOfWeek']);
+      allow delete: if isTutor() &&
+                       resource.data.tutorId == request.auth.uid;
+    }
+
+    // 5. /time_offs/{timeOffId}
+    // - Readable by any signed-in user for slot generation.
+    // - Created/updated/deleted only by the owning authenticated tutor.
+    match /time_offs/{timeOffId} {
+      allow read: if isAuthenticated();
+      allow create: if isTutor() &&
+                       request.resource.data.tutorId == request.auth.uid &&
+                       isValidTimeOff(request.resource.data, timeOffId);
+      allow update: if isTutor() &&
+                       resource.data.tutorId == request.auth.uid &&
+                       isValidTimeOff(request.resource.data, timeOffId) &&
+                       areImmutableFieldsUnchanged(['id', 'tutorId']);
+      allow delete: if isTutor() &&
+                       resource.data.tutorId == request.auth.uid;
+    }
+
+    // 6. /bookings/{bookingId} and /bookings/{bookingId}/history/{historyId}
+    // - Readable only by the booking's student or tutor participant.
+    // - All client writes strictly forbidden (managed exclusively by Cloud Functions Admin SDK).
+    match /bookings/{bookingId} {
+      allow read: if isBookingParticipant(resource.data);
+      allow create, update, delete: if false;
+
+      match /history/{historyId} {
+        allow read: if isParentBookingParticipant(bookingId);
+        allow create, update, delete: if false;
+      }
+    }
+
+    // 7. /booking_events/{eventId}
+    // - Readable only by participants of the referenced booking.
+    // - Immutable audit trail written exclusively by Cloud Functions Admin SDK.
+    match /booking_events/{eventId} {
+      allow read: if isParentBookingParticipant(resource.data.bookingId);
+      allow create, update, delete: if false;
+    }
+
+    // 8. /student_booking_guards/{studentId}
+    // - Backend transaction coordination only; no client access.
+    match /student_booking_guards/{studentId} {
+      allow read, write: if false;
+    }
+
+    // 9. Default Deny Catch-All
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -218,21 +218,27 @@ class FirebaseBookingRepository implements BookingRepository {
         for (final id in ids) id: 'Unknown user',
       };
 
-      const chunkSize = 10;
-      for (var i = 0; i < ids.length; i += chunkSize) {
-        final end = i + chunkSize > ids.length ? ids.length : i + chunkSize;
-        final chunk = ids.sublist(i, end);
-        final snapshot = await _firestore
-            .collection(FirestoreCollections.users)
-            .where(FieldPath.documentId, whereIn: chunk)
-            .get();
-
-        for (final doc in snapshot.docs) {
-          final rawName = doc.data()['name'];
-          final trimmedName = rawName is String ? rawName.trim() : '';
-          if (trimmedName.isNotEmpty) {
-            resolved[doc.id] = trimmedName;
+      final snapshots = await Future.wait(
+        ids.map((id) async {
+          try {
+            return await _firestore
+                .collection(FirestoreCollections.users)
+                .doc(id)
+                .get();
+          } on FirebaseException {
+            return null;
           }
+        }),
+      );
+
+      for (final doc in snapshots) {
+        if (doc == null) continue;
+        final data = doc.data();
+        if (!doc.exists || data == null) continue;
+        final rawName = data['name'];
+        final trimmedName = rawName is String ? rawName.trim() : '';
+        if (trimmedName.isNotEmpty) {
+          resolved[doc.id] = trimmedName;
         }
       }
 
