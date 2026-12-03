@@ -8,4 +8,5 @@ abstract final class FirestoreCollections {
   static const String bookings = 'bookings';
   static const String bookingHistory = 'history';
   static const String bookingEvents = 'booking_events';
+  static const String studentBookingGuards = 'student_booking_guards';
 }

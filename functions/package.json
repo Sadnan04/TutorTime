@@ -1,0 +1,25 @@
+{
+  "name": "tutortime-functions",
+  "version": "1.0.0",
+  "description": "Trusted Firebase Cloud Functions for TutorTime booking invariants.",
+  "main": "lib/index.js",
+  "scripts": {
+    "lint": "tsc --noEmit",
+    "build": "tsc",
+    "test": "node --test lib/__tests__/*.test.js",
+    "serve": "npm run build && firebase emulators:start --only functions",
+    "deploy": "firebase deploy --only functions"
+  },
+  "engines": {
+    "node": "20"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.0.1",
+    "firebase-functions": "^6.1.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.17.12",
+    "typescript": "^5.7.2"
+  },
+  "private": true
+}
