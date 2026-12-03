@@ -1,0 +1,35 @@
+{
+  "auth": {
+    "providers": {
+      "emailPassword": true
+    }
+  },
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "tutortime-dev-1234",
+          "appId": "1:146632188086:android:84f9bf619bc83b264a0617",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "ios": {
+        "default": {
+          "projectId": "tutortime-dev-1234",
+          "appId": "1:146632188086:ios:4a567506fdaafd534a0617",
+          "uploadDebugSymbols": false,
+          "fileOutput": "ios/Runner/GoogleService-Info.plist"
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "tutortime-dev-1234",
+          "configurations": {
+            "android": "1:146632188086:android:84f9bf619bc83b264a0617",
+            "ios": "1:146632188086:ios:4a567506fdaafd534a0617"
+          }
+        }
+      }
+    }
+  }
+}
