@@ -91,5 +91,10 @@
 
 - `TUT-002` (Firebase project and platform apps) in progress on `feature/TUT-002-firebase-project-setup`:
   - Created Firebase project `tutortime-dev-1234`, registered Android and iOS apps (`com.tutortime.tutortime`) via FlutterFire, created `.firebaserc`, enabled Email/Password Auth in `firebase.json`, and provisioned the `(default)` Standard Firestore database in `asia-south1`.
-  - Remaining before closing `TUT-002`: confirm least-privilege team access in Firebase Console, finalize `.gitignore` config exclusions when moving to production (deferred by owner), and add `firebase_core` in `TUT-003` so `flutter analyze` passes on `lib/firebase_options.dart`.
+  - Remaining before closing `TUT-002`: confirm least-privilege team access in Firebase Console and finalize `.gitignore` config exclusions when moving to production (deferred by owner).
+- `TUT-003` (Integrate Firebase SDKs) implemented on `feature/TUT-003-integrate-firebase-sdks`:
+  - Added `firebase_core`, `firebase_auth`, and `cloud_firestore` to `pubspec.yaml`.
+  - Added `FirebaseClients`, `FirebaseBootstrap`, `createStartupApp`, and `TutorTimeStartupErrorApp` in `lib/core/firebase/` and `lib/main.dart`.
+  - Verified `dart format`, `flutter analyze --no-pub` (0 issues), `flutter test --no-pub` (349 tests passed), and live Android emulator `flutter run` (`sdk gphone64 arm64`) build/launch.
+  - Remaining before closing `TUT-003`: optional iOS simulator smoke test and PR review/merge.
 - Continue using a separate feature branch and reviewed pull request for each implementation ticket.
