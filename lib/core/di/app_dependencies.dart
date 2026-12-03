@@ -155,6 +155,7 @@ class AppDependencies {
 
     final availabilityProvider = AvailabilityProvider(
       repositories.availability,
+      bookingRepository: repositories.booking,
     );
 
     final slotProvider = SlotProvider(

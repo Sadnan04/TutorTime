@@ -234,5 +234,100 @@ void main() {
       expect(after.first.endAt, before.first.endAt);
       expect(after.first.status, before.first.status);
     });
+
+    test(
+      'detects overlapping active bookings and blocks conflicting time off',
+      () async {
+        final bookingRepository = InMemoryBookingRepository(
+          initialBookings: SeedData.bookings,
+          initialEvents: SeedData.bookingEvents,
+        );
+        final conflictAwareProvider = AvailabilityProvider(
+          repository,
+          bookingRepository: bookingRepository,
+        );
+
+        // booking-001 in SeedData is 2027-01-04 09:00..10:00 UTC for tutor-001.
+        final conflictingTimeOff = TimeOff(
+          id: 'time-off-conflict',
+          tutorId: 'tutor-001',
+          startAt: DateTime.utc(2027, 1, 4),
+          endAt: DateTime.utc(2027, 1, 5),
+          reason: 'Conference',
+        );
+
+        final conflicts = await conflictAwareProvider.checkTimeOffConflicts(
+          tutorId: 'tutor-001',
+          candidateTimeOffs: [conflictingTimeOff],
+        );
+
+        expect(conflicts, hasLength(1));
+        expect(conflicts.first.id, 'booking-001');
+        expect(conflictAwareProvider.conflictingBookings, hasLength(1));
+
+        final saved = await conflictAwareProvider.saveTimeOff(
+          conflictingTimeOff,
+        );
+        expect(saved, isFalse);
+        expect(conflictAwareProvider.errorMessage, contains('conflicting'));
+        expect(
+          (await repository.getTimeOffs('tutor-001'))
+              .any((entry) => entry.id == 'time-off-conflict'),
+          isFalse,
+        );
+
+        // Existing booking remains untouched.
+        final booking = await bookingRepository.getBookingById('booking-001');
+        expect(booking, isNotNull);
+        expect(booking!.status, SeedData.bookings.first.status);
+
+        conflictAwareProvider.dispose();
+      },
+    );
+
+    test('detects overlapping active bookings and blocks conflicting time off', () async {
+      final bookingRepository = InMemoryBookingRepository(
+        initialBookings: SeedData.bookings,
+        initialEvents: SeedData.bookingEvents,
+      );
+      final conflictAwareProvider = AvailabilityProvider(
+        repository,
+        bookingRepository: bookingRepository,
+      );
+
+      // booking-001 in SeedData is 2027-01-04 09:00..10:00 UTC for tutor-001.
+      final conflictingTimeOff = TimeOff(
+        id: 'time-off-conflict',
+        tutorId: 'tutor-001',
+        startAt: DateTime.utc(2027, 1, 4),
+        endAt: DateTime.utc(2027, 1, 5),
+        reason: 'Conference',
+      );
+
+      final conflicts = await conflictAwareProvider.checkTimeOffConflicts(
+        tutorId: 'tutor-001',
+        candidateTimeOffs: [conflictingTimeOff],
+      );
+
+      expect(conflicts, hasLength(1));
+      expect(conflicts.first.id, 'booking-001');
+      expect(conflictAwareProvider.conflictingBookings, hasLength(1));
+
+      final saved = await conflictAwareProvider.saveTimeOff(conflictingTimeOff);
+      expect(saved, isFalse);
+      expect(conflictAwareProvider.errorMessage, contains('conflicting'));
+      expect(
+        (await repository.getTimeOffs('tutor-001'))
+            .any((entry) => entry.id == 'time-off-conflict'),
+        isFalse,
+      );
+
+      // Existing booking remains untouched.
+      final booking = await bookingRepository.getBookingById('booking-001');
+      expect(booking, isNotNull);
+      expect(booking!.status, SeedData.bookings.first.status);
+
+      conflictAwareProvider.dispose();
+    });
   });
 }
