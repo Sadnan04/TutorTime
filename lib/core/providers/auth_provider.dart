@@ -221,6 +221,10 @@ class AuthProvider extends ChangeNotifier {
         throw StateError('You can only update your own tutor profile.');
       }
 
+      if (profile.sessionMinutes != 30 && profile.sessionMinutes != 60) {
+        throw ArgumentError('Session duration must be 30 or 60 minutes.');
+      }
+
       await _tutorRepository.saveTutorProfile(profile);
       return true;
     } catch (error) {

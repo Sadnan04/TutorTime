@@ -5,6 +5,7 @@ import '../../../../core/providers/auth_scope.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_card.dart';
+import '../../../../core/widgets/app_error_state.dart';
 import '../../../../core/widgets/app_section_header.dart';
 import '../../../../core/widgets/app_text_field.dart';
 import '../widgets/profile_header.dart';
@@ -25,6 +26,7 @@ class _StudentProfileScreenState extends State<StudentProfileScreen> {
   bool _isSaving = false;
   bool _isEditing = false;
   bool _profileLoadScheduled = false;
+  String? _loadError;
 
   StudentProfile? _profile;
 
@@ -59,6 +61,7 @@ class _StudentProfileScreenState extends State<StudentProfileScreen> {
 
       setState(() {
         _profile = profile;
+        _loadError = profile == null ? auth.errorMessage : null;
         _isLoading = false;
 
         if (profile != null) {
@@ -69,9 +72,19 @@ class _StudentProfileScreenState extends State<StudentProfileScreen> {
     } catch (error) {
       if (!mounted) return;
 
-      setState(() => _isLoading = false);
-      _showMessage('Could not load student profile: $error');
+      setState(() {
+        _isLoading = false;
+        _loadError = 'Could not load student profile: $error';
+      });
     }
+  }
+
+  void _retryLoad() {
+    setState(() {
+      _isLoading = true;
+      _loadError = null;
+    });
+    _loadProfile();
   }
 
   void _startEditing() {
@@ -118,17 +131,22 @@ class _StudentProfileScreenState extends State<StudentProfileScreen> {
     setState(() => _isSaving = true);
 
     try {
-      await auth.saveStudentProfile(profile);
+      final saved = await auth.saveStudentProfile(profile);
 
       if (!mounted) return;
 
-      setState(() {
-        _profile = profile;
-        _isEditing = false;
-        _isSaving = false;
-      });
+      if (saved) {
+        setState(() {
+          _profile = profile;
+          _isEditing = false;
+          _isSaving = false;
+        });
 
-      _showMessage('Student profile saved successfully.');
+        _showMessage('Student profile saved successfully.');
+      } else {
+        setState(() => _isSaving = false);
+        _showMessage(auth.errorMessage ?? 'Could not save student profile.');
+      }
     } catch (error) {
       if (!mounted) return;
 
@@ -146,9 +164,20 @@ class _StudentProfileScreenState extends State<StudentProfileScreen> {
   @override
   Widget build(BuildContext context) {
     final user = AuthScope.of(context).currentUser;
+    final displayName = (user?.name.trim().isNotEmpty ?? false)
+        ? user!.name.trim()
+        : 'Unknown user';
 
     if (_isLoading) {
       return const Center(child: CircularProgressIndicator());
+    }
+
+    if (_loadError != null) {
+      return AppErrorState(
+        title: 'Unable to load profile',
+        message: _loadError!,
+        onRetry: _retryLoad,
+      );
     }
 
     return SingleChildScrollView(
@@ -160,7 +189,7 @@ class _StudentProfileScreenState extends State<StudentProfileScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               ProfileHeader(
-                name: user?.name ?? 'Student',
+                name: displayName,
                 role: 'Student',
                 onPhotoTap: () =>
                     _showMessage('Photo upload is not available yet.'),
@@ -237,10 +266,7 @@ class _StudentProfileScreenState extends State<StudentProfileScreen> {
                     : Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          _detailItem(
-                            'Full name',
-                            user?.name ?? 'Not available',
-                          ),
+                          _detailItem('Full name', displayName),
                           const SizedBox(height: AppSpacing.md),
                           _detailItem('Account role', 'Student'),
                           const SizedBox(height: AppSpacing.md),
