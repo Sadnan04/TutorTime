@@ -66,6 +66,10 @@ class FirebaseTutorRepository implements TutorRepository {
     return runFirebaseOperation(() async {
       TutorProfileValidator.validate(profile);
 
+      if (profile.sessionMinutes != 30 && profile.sessionMinutes != 60) {
+        throw ArgumentError('Session duration must be 30 or 60 minutes.');
+      }
+
       final safeProfile = TutorProfile(
         userId: profile.userId.trim(),
         subjects: List.unmodifiable(

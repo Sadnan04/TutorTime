@@ -3,10 +3,42 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tutortime/core/data/repositories/in_memory_auth_repository.dart';
 import 'package:tutortime/core/data/repositories/in_memory_student_repository.dart';
 import 'package:tutortime/core/data/repositories/in_memory_tutor_repository.dart';
+import 'package:tutortime/core/domain/repositories/tutor_repository.dart';
 import 'package:tutortime/core/domain/tutor_profile.dart';
 import 'package:tutortime/core/providers/auth_provider.dart';
 import 'package:tutortime/core/providers/auth_scope.dart';
+import 'package:tutortime/core/widgets/app_error_state.dart';
 import 'package:tutortime/features/profile/presentation/screens/tutor_profile_screen.dart';
+
+class _FailingTutorRepository implements TutorRepository {
+  bool failRead = true;
+  bool failWrite = true;
+
+  @override
+  Future<List<TutorProfile>> getAllTutors() async => const [];
+
+  @override
+  Future<TutorProfile?> getTutorById(String tutorId) async {
+    if (failRead) {
+      throw StateError('Network error loading tutor profile.');
+    }
+    return TutorProfile(
+      userId: tutorId,
+      subjects: const ['Recovered Subject'],
+      biography: 'Recovered bio.',
+      sessionMinutes: 30,
+      hourlyRate: 700,
+      currency: 'BDT',
+    );
+  }
+
+  @override
+  Future<void> saveTutorProfile(TutorProfile profile) async {
+    if (failWrite) {
+      throw StateError('Permission denied saving tutor profile.');
+    }
+  }
+}
 
 void main() {
   late AuthProvider auth;
@@ -222,5 +254,110 @@ void main() {
     final positionAfter = tester.getTopLeft(saveButton).dy;
 
     expect(positionAfter, lessThan(positionBefore));
+  });
+
+  testWidgets('displays safe fallback when tutor profile is missing', (
+    tester,
+  ) async {
+    final missingAuth = AuthProvider(
+      authRepository: InMemoryAuthRepository(),
+      studentRepository: InMemoryStudentRepository(),
+      tutorRepository: InMemoryTutorRepository(),
+    );
+    await missingAuth.register(
+      name: 'New Tutor',
+      email: 'newtutor@example.com',
+      password: 'password123',
+      role: 'Tutor',
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AuthScope(
+          notifier: missingAuth,
+          child: const Scaffold(body: TutorProfileScreen()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Complete profile'), findsOneWidget);
+    expect(
+      find.textContaining('Your teaching profile is not complete yet.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('displays error state with retry when tutor profile load fails', (
+    tester,
+  ) async {
+    final failingRepo = _FailingTutorRepository();
+    final failingAuth = AuthProvider(
+      authRepository: InMemoryAuthRepository(),
+      studentRepository: InMemoryStudentRepository(),
+      tutorRepository: failingRepo,
+    );
+    await failingAuth.register(
+      name: 'Rayhanul Islam',
+      email: 'tutor@example.com',
+      password: 'password123',
+      role: 'Tutor',
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AuthScope(
+          notifier: failingAuth,
+          child: const Scaffold(body: TutorProfileScreen()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AppErrorState), findsOneWidget);
+    expect(find.text('Unable to load profile'), findsOneWidget);
+
+    failingRepo.failRead = false;
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AppErrorState), findsNothing);
+    expect(find.text('Recovered Subject'), findsOneWidget);
+  });
+
+  testWidgets('shows error and keeps edit form open when save fails', (
+    tester,
+  ) async {
+    final failingRepo = _FailingTutorRepository()..failRead = false;
+    final failingAuth = AuthProvider(
+      authRepository: InMemoryAuthRepository(),
+      studentRepository: InMemoryStudentRepository(),
+      tutorRepository: failingRepo,
+    );
+    await failingAuth.register(
+      name: 'Rayhanul Islam',
+      email: 'tutor@example.com',
+      password: 'password123',
+      role: 'Tutor',
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AuthScope(
+          notifier: failingAuth,
+          child: const Scaffold(body: TutorProfileScreen()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await openEditForm(tester);
+    await tapVisibleButton(tester, 'Save profile');
+
+    expect(
+      find.text('Permission denied saving tutor profile.'),
+      findsOneWidget,
+    );
+    expect(find.text('Save profile'), findsOneWidget);
   });
 }

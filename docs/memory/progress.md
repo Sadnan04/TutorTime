@@ -108,4 +108,9 @@
   - Added `isInitialized`, `onSignedOut`, and error clearing to `AuthProvider`, plus `reset()` on `AvailabilityProvider`, `SlotProvider`, `TutorDiscoveryProvider`, and `BookingProvider`, invoked both from `AppDependencies` and `DashboardShell._handleLogout`.
   - Verified `dart format`, `flutter analyze --no-pub` (0 issues), and `flutter test --no-pub` (383 tests passed).
   - Remaining before closing `TUT-005`: live Firebase Auth + Firestore emulator smoke test (once Firestore rules are open/emulator configured) and PR review/merge.
+- `TUT-006` (Implement student and tutor profiles) implemented on `feature/TUT-006-student-tutor-profiles`:
+  - Enforced `30`/`60`-minute session duration validation in `AuthProvider.saveTutorProfile`, `FirebaseTutorRepository.saveTutorProfile`, and `TutorProfileScreen` (keeping `TutorProfileValidator` backward-compatible with local repository tests).
+  - Updated `StudentProfileScreen` and `TutorProfileScreen` to surface `AppErrorState` with retry on profile load errors, keep edit mode open with error feedback when saves fail, and display `'Unknown user'` when display name is missing/blank.
+  - Verified `dart format`, `flutter analyze --no-pub` (0 issues), and `flutter test --no-pub` (390 tests passed).
+  - Remaining before closing `TUT-006`: live Firestore profile smoke test and PR review/merge.
 - Continue using a separate feature branch and reviewed pull request for each implementation ticket.

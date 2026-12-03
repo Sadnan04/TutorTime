@@ -5,6 +5,7 @@ import '../../../../core/providers/auth_scope.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_card.dart';
+import '../../../../core/widgets/app_error_state.dart';
 import '../../../../core/widgets/app_section_header.dart';
 import '../../../../core/widgets/app_text_field.dart';
 import '../widgets/profile_header.dart';
@@ -28,6 +29,7 @@ class _TutorProfileScreenState extends State<TutorProfileScreen> {
   bool _isSaving = false;
   bool _isEditing = false;
   bool _profileLoadScheduled = false;
+  String? _loadError;
   int _selectedSessionMinutes = 60;
 
   @override
@@ -64,15 +66,26 @@ class _TutorProfileScreenState extends State<TutorProfileScreen> {
 
       setState(() {
         _profile = profile;
+        _loadError = profile == null ? auth.errorMessage : null;
         _isLoading = false;
         _loadSavedValues();
       });
     } catch (error) {
       if (!mounted) return;
 
-      setState(() => _isLoading = false);
-      _showMessage('Could not load tutor profile: $error');
+      setState(() {
+        _isLoading = false;
+        _loadError = 'Could not load tutor profile: $error';
+      });
     }
+  }
+
+  void _retryLoad() {
+    setState(() {
+      _isLoading = true;
+      _loadError = null;
+    });
+    _loadProfile();
   }
 
   void _loadSavedValues() {
@@ -117,6 +130,11 @@ class _TutorProfileScreenState extends State<TutorProfileScreen> {
       return;
     }
 
+    if (_selectedSessionMinutes != 30 && _selectedSessionMinutes != 60) {
+      _showMessage('Session duration must be 30 or 60 minutes.');
+      return;
+    }
+
     final subjects = _subjectsController.text
         .split(',')
         .map((subject) => subject.trim())
@@ -135,17 +153,22 @@ class _TutorProfileScreenState extends State<TutorProfileScreen> {
     setState(() => _isSaving = true);
 
     try {
-      await auth.saveTutorProfile(profile);
+      final saved = await auth.saveTutorProfile(profile);
 
       if (!mounted) return;
 
-      setState(() {
-        _profile = profile;
-        _isEditing = false;
-        _isSaving = false;
-      });
+      if (saved) {
+        setState(() {
+          _profile = profile;
+          _isEditing = false;
+          _isSaving = false;
+        });
 
-      _showMessage('Tutor profile saved successfully.');
+        _showMessage('Tutor profile saved successfully.');
+      } else {
+        setState(() => _isSaving = false);
+        _showMessage(auth.errorMessage ?? 'Could not save tutor profile.');
+      }
     } catch (error) {
       if (!mounted) return;
 
@@ -163,9 +186,20 @@ class _TutorProfileScreenState extends State<TutorProfileScreen> {
   @override
   Widget build(BuildContext context) {
     final user = AuthScope.of(context).currentUser;
+    final displayName = (user?.name.trim().isNotEmpty ?? false)
+        ? user!.name.trim()
+        : 'Unknown user';
 
     if (_isLoading) {
       return const Center(child: CircularProgressIndicator());
+    }
+
+    if (_loadError != null) {
+      return AppErrorState(
+        title: 'Unable to load profile',
+        message: _loadError!,
+        onRetry: _retryLoad,
+      );
     }
 
     return SingleChildScrollView(
@@ -179,7 +213,7 @@ class _TutorProfileScreenState extends State<TutorProfileScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               ProfileHeader(
-                name: user?.name ?? 'Tutor',
+                name: displayName,
                 role: 'Tutor',
                 onPhotoTap: () =>
                     _showMessage('Photo upload is not available yet.'),
@@ -202,7 +236,7 @@ class _TutorProfileScreenState extends State<TutorProfileScreen> {
               AppCard(
                 child: _isEditing
                     ? _buildEditForm()
-                    : _buildProfileDetails(user?.name ?? 'Not available'),
+                    : _buildProfileDetails(displayName),
               ),
             ],
           ),

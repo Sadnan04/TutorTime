@@ -284,5 +284,56 @@ void main() {
       expect(authProvider.currentUser, isNull);
       expect(authProvider.errorMessage, isNull);
     });
+
+    test(
+      'rejects tutor session duration other than 30 or 60 minutes',
+      () async {
+        await authProvider.register(
+          name: 'Tutor One',
+          email: 'tutor@example.com',
+          password: 'password123',
+          role: 'tutor',
+        );
+
+        final userId = authProvider.currentUser!.id;
+        final saved = await authProvider.saveTutorProfile(
+          TutorProfile(
+            userId: userId,
+            subjects: const ['Physics'],
+            biography: 'Experienced tutor.',
+            sessionMinutes: 45,
+            hourlyRate: 500,
+            currency: 'BDT',
+          ),
+        );
+
+        expect(saved, isFalse);
+        expect(authProvider.errorMessage, contains('30 or 60'));
+      },
+    );
+
+    test('rejects tutor session duration other than 30 or 60 minutes', () async {
+      await authProvider.register(
+        name: 'Tutor One',
+        email: 'tutor@example.com',
+        password: 'password123',
+        role: 'tutor',
+      );
+
+      final userId = authProvider.currentUser!.id;
+      final saved = await authProvider.saveTutorProfile(
+        TutorProfile(
+          userId: userId,
+          subjects: const ['Physics'],
+          biography: 'Experienced tutor.',
+          sessionMinutes: 45,
+          hourlyRate: 500,
+          currency: 'BDT',
+        ),
+      );
+
+      expect(saved, isFalse);
+      expect(authProvider.errorMessage, contains('30 or 60'));
+    });
   });
 }

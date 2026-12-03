@@ -556,6 +556,26 @@ void main() {
       final bounded = await repository.getAllTutors();
       expect(bounded, hasLength(2));
       expect(() => bounded.clear(), throwsUnsupportedError);
+      expect(
+        firestore.collectionData(FirestoreCollections.tutors).keys,
+        containsAll(['tutor-1', 'tutor-2', 'tutor-3']),
+      );
+    });
+
+    test('rejects sessionMinutes values other than 30 or 60', () async {
+      await expectLater(
+        repository.saveTutorProfile(
+          const TutorProfile(
+            userId: 'tutor-1',
+            subjects: ['Math'],
+            biography: 'Bio',
+            sessionMinutes: 45,
+            hourlyRate: 500,
+            currency: 'BDT',
+          ),
+        ),
+        throwsArgumentError,
+      );
     });
   });
 
