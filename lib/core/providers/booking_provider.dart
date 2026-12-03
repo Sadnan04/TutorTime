@@ -48,12 +48,16 @@ class BookingProvider extends ChangeNotifier {
     required String studentId,
     required String tutorId,
     required DateTime startAt,
+    String? subject,
+    String? note,
   }) {
     return _run(
       () => _service.createBooking(
         studentId: studentId,
         tutorId: tutorId,
         startAt: startAt,
+        subject: subject,
+        note: note,
       ),
     );
   }

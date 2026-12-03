@@ -1,4 +1,4 @@
-﻿import '../../../core/domain/booking.dart';
+import '../../../core/domain/booking.dart';
 import '../../../core/domain/booking_event.dart';
 import '../../../core/domain/booking_event_type.dart';
 import '../../../core/domain/booking_status.dart';
@@ -7,6 +7,7 @@ import '../../../core/domain/repositories/booking_repository.dart';
 import '../../../core/domain/repositories/tutor_repository.dart';
 import '../../../core/domain/tutor_profile.dart';
 import '../data/slot_generation_service.dart';
+import 'trusted_booking_gateway.dart';
 
 class BookingService {
   BookingService({
@@ -14,6 +15,7 @@ class BookingService {
     required AvailabilityRepository availabilityRepository,
     required TutorRepository tutorRepository,
     required Map<String, String> tutorNames,
+    this.trustedGateway,
     SlotGenerationService? slotGenerationService,
     DateTime Function()? clock,
   }) : _bookings = bookingRepository,
@@ -27,6 +29,7 @@ class BookingService {
   final AvailabilityRepository _availability;
   final TutorRepository _tutors;
   final Map<String, String> _tutorNames;
+  final TrustedBookingGateway? trustedGateway;
   final SlotGenerationService _slots;
   final DateTime Function() _clock;
 
@@ -35,7 +38,10 @@ class BookingService {
 
   Future<T> _serialized<T>(Future<T> Function() action) {
     final result = _queue.then((_) => action());
-    _queue = result.then<void>((_) {}, onError: (Object error, StackTrace stackTrace) {});
+    _queue = result.then<void>(
+      (_) {},
+      onError: (Object error, StackTrace stackTrace) {},
+    );
     return result;
   }
 
@@ -141,11 +147,24 @@ class BookingService {
     required String studentId,
     required String tutorId,
     required DateTime startAt,
+    String? subject,
+    String? note,
   }) {
     return _serialized(() async {
       if (studentId.trim().isEmpty) {
         throw StateError('A student must be signed in to book.');
       }
+      final gateway = trustedGateway;
+      if (gateway != null) {
+        return gateway.createBooking(
+          studentId: studentId.trim(),
+          tutorId: tutorId.trim(),
+          startAt: startAt.toUtc(),
+          subject: subject,
+          note: note,
+        );
+      }
+
       final now = _clock();
       final profile = await _loadTutor(tutorId);
       await _validateSlot(
@@ -161,7 +180,7 @@ class BookingService {
       final id = '${tutorId}_${start.microsecondsSinceEpoch}';
       final existing = await _bookings.getBookingById(id);
       if (existing != null && existing.status != BookingStatus.cancelled) {
-        throw StateError('This tutor slot has already been booked.');
+        throw BookingConflictException();
       }
 
       final tutorName = _tutorNames[tutorId];

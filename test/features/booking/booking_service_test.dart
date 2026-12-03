@@ -10,6 +10,36 @@ import 'package:tutortime/core/domain/time_off.dart';
 import 'package:tutortime/core/domain/tutor_profile.dart';
 import 'package:tutortime/core/domain/weekly_availability.dart';
 import 'package:tutortime/features/booking/domain/booking_service.dart';
+import 'package:tutortime/features/booking/domain/trusted_booking_gateway.dart';
+
+class _SpyTrustedBookingGateway implements TrustedBookingGateway {
+  _SpyTrustedBookingGateway({required this.result});
+
+  final Booking Function() result;
+  int calls = 0;
+  String? lastStudentId;
+  String? lastTutorId;
+  DateTime? lastStartAt;
+  String? lastSubject;
+  String? lastNote;
+
+  @override
+  Future<Booking> createBooking({
+    required String studentId,
+    required String tutorId,
+    required DateTime startAt,
+    String? subject,
+    String? note,
+  }) async {
+    calls += 1;
+    lastStudentId = studentId;
+    lastTutorId = tutorId;
+    lastStartAt = startAt;
+    lastSubject = subject;
+    lastNote = note;
+    return result();
+  }
+}
 
 class BookingFixture {
   DateTime now = DateTime.utc(2026, 12, 2);
@@ -442,6 +472,87 @@ void main() {
           booking.id,
         );
         expect(events.last.reason, 'Student did not attend');
+      },
+    );
+
+    test('delegates booking creation to TrustedBookingGateway without direct client writes', () async {
+      final remoteBooking = fixture.existingBooking(
+        id: 'tutor-1_${fixture.firstSlot.microsecondsSinceEpoch}',
+        studentId: 'student-1',
+        tutorId: 'tutor-1',
+        startAt: fixture.firstSlot,
+      );
+      final gateway = _SpyTrustedBookingGateway(result: () => remoteBooking);
+
+      final remoteService = BookingService(
+        bookingRepository: fixture.bookingRepository,
+        availabilityRepository: fixture.availabilityRepository,
+        tutorRepository: fixture.tutorRepository,
+        tutorNames: const {},
+        trustedGateway: gateway,
+        clock: () => fixture.now,
+      );
+
+      final created = await remoteService.createBooking(
+        studentId: ' student-1 ',
+        tutorId: ' tutor-1 ',
+        startAt: fixture.firstSlot,
+        subject: 'Mathematics',
+        note: 'Practice trees',
+      );
+
+      expect(created.id, remoteBooking.id);
+      expect(gateway.calls, 1);
+      expect(gateway.lastStudentId, 'student-1');
+      expect(gateway.lastTutorId, 'tutor-1');
+      expect(gateway.lastStartAt, fixture.firstSlot.toUtc());
+      expect(gateway.lastSubject, 'Mathematics');
+      expect(gateway.lastNote, 'Practice trees');
+      expect(
+        await fixture.bookingRepository.getBookingsForStudent('student-1'),
+        isEmpty,
+      );
+    });
+
+    test(
+      'delegates booking creation to TrustedBookingGateway without direct client writes',
+      () async {
+        final remoteBooking = fixture.existingBooking(
+          id: 'tutor-1_${fixture.firstSlot.microsecondsSinceEpoch}',
+          studentId: 'student-1',
+          tutorId: 'tutor-1',
+          startAt: fixture.firstSlot,
+        );
+        final gateway = _SpyTrustedBookingGateway(result: () => remoteBooking);
+
+        final remoteService = BookingService(
+          bookingRepository: fixture.bookingRepository,
+          availabilityRepository: fixture.availabilityRepository,
+          tutorRepository: fixture.tutorRepository,
+          tutorNames: const {},
+          trustedGateway: gateway,
+          clock: () => fixture.now,
+        );
+
+        final created = await remoteService.createBooking(
+          studentId: ' student-1 ',
+          tutorId: ' tutor-1 ',
+          startAt: fixture.firstSlot,
+          subject: 'Mathematics',
+          note: 'Practice trees',
+        );
+
+        expect(created.id, remoteBooking.id);
+        expect(gateway.calls, 1);
+        expect(gateway.lastStudentId, 'student-1');
+        expect(gateway.lastTutorId, 'tutor-1');
+        expect(gateway.lastStartAt, fixture.firstSlot.toUtc());
+        expect(gateway.lastSubject, 'Mathematics');
+        expect(gateway.lastNote, 'Practice trees');
+        expect(
+          await fixture.bookingRepository.getBookingsForStudent('student-1'),
+          isEmpty,
+        );
       },
     );
   });

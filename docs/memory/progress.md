@@ -133,4 +133,10 @@
   - Integrated active booking exclusion (`BookingStatus.upcoming`) into `SlotGenerationService.generateSlots`, `SlotProvider.generateSlots`, `TutorDiscoveryService`, and `AppDependencies.fromRepositories` while reusing the `TUT-031` slot engine, and fixed `SlotGenerationService` `startMinute >= 1440` normalization for `23:30–00:30` midnight-crossing intervals.
   - Verified `dart format`, `flutter analyze --no-pub` (0 issues), and `flutter test` (416 tests passed, including `test/core/firebase/firebase_slot_integration_test.dart`).
   - Remaining before closing `TUT-010`: live Firestore slot-generation smoke test and PR review/merge.
+- `TUT-011` (Implement trusted transactional slot booking) implemented on `feature/TUT-011-transactional-booking`:
+  - Configured Firebase Cloud Functions (`functions/package.json`, `functions/tsconfig.json`, `firebase.json`) and implemented callable `createBooking` (`asia-south1`) in `functions/src/bookingLogic.ts` and `functions/src/index.ts`.
+  - Validated caller authentication + student role, 1-hour slot cutoff, tutor `weekly_availability` (`timeZoneId`, DST, midnight crossing) + `time_offs`, deterministic booking ID (`tutorId_startAtMicros`), atomic commit of `/bookings/{bookingId}` and `/booking_events/{eventId}`, and cancellation-only slot reuse with `/bookings/{bookingId}/history` archival.
+  - Added `TrustedBookingGateway` / `BookingConflictException` and `FirebaseTrustedBookingGateway`, wired through `BookingService`, `BookingProvider`, `AppDependencies.firebase`, and `BookingReviewScreen` (`"Just booked, pick another"` + `SlotProvider.generateSlots` refresh on conflict).
+  - Verified Cloud Function lint, build, and 10 Node unit tests (`npm run lint && npm run build && npm test`), `dart format`, `flutter analyze --no-pub` (0 issues), and `flutter test` (423 tests passed).
+  - Remaining before closing `TUT-011`: live Cloud Functions / emulator smoke test and PR review/merge.
 - Continue using a separate feature branch and reviewed pull request for each implementation ticket.

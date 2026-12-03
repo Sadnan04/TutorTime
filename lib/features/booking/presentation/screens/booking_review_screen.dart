@@ -1,15 +1,18 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 
 import '../../../../core/domain/booking.dart';
 import '../../../../core/domain/user_role.dart';
 import '../../../../core/providers/auth_scope.dart';
 import '../../../../core/providers/booking_scope.dart';
+import '../../../../core/providers/slot_scope.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/app_section_header.dart';
 import '../../../tutor_discovery/domain/tutor.dart';
 import '../../domain/booking_slot.dart';
+import '../../domain/trusted_booking_gateway.dart';
+import '../../slot_provider.dart';
 import '../widgets/booking_summary_card.dart';
 
 class BookingReviewScreen extends StatefulWidget {
@@ -33,6 +36,18 @@ class _BookingReviewScreenState extends State<BookingReviewScreen> {
   String? _errorMessage;
   Booking? _createdBooking;
 
+  Future<void> _handleConflictRefresh(
+    SlotProvider? slotProvider,
+    String message,
+  ) async {
+    if (message == 'Just booked, pick another' && slotProvider != null) {
+      await slotProvider.generateSlots(
+        tutorId: widget.tutor.id,
+        now: DateTime.now(),
+      );
+    }
+  }
+
   Future<void> _confirmBooking() async {
     final user = AuthScope.of(context).currentUser;
 
@@ -43,34 +58,44 @@ class _BookingReviewScreenState extends State<BookingReviewScreen> {
       return;
     }
 
+    final bookingProvider = BookingScope.of(context);
+    final slotProvider = SlotScope.maybeOf(context);
+
     setState(() {
       _isSaving = true;
       _errorMessage = null;
     });
 
     try {
-      final booking = await BookingScope.of(context).createBooking(
+      final booking = await bookingProvider.createBooking(
         studentId: user.id,
         tutorId: widget.tutor.id,
         startAt: widget.slot.startsAt,
+        note: widget.note,
       );
 
       if (!mounted) return;
 
       if (booking == null) {
+        final message =
+            bookingProvider.errorMessage ?? 'The booking could not be saved.';
         setState(() {
-          _errorMessage = BookingScope.of(context).errorMessage ??
-              'The booking could not be saved.';
+          _errorMessage = message;
         });
+        await _handleConflictRefresh(slotProvider, message);
         return;
       }
 
       setState(() => _createdBooking = booking);
     } catch (error) {
       if (!mounted) return;
+      final message = error is BookingConflictException
+          ? error.message
+          : error.toString().replaceFirst('Bad state: ', '');
       setState(() {
-        _errorMessage = error.toString().replaceFirst('Bad state: ', '');
+        _errorMessage = message;
       });
+      await _handleConflictRefresh(slotProvider, message);
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -94,8 +119,11 @@ class _BookingReviewScreenState extends State<BookingReviewScreen> {
                 AppCard(
                   child: Column(
                     children: [
-                      Icon(Icons.check_circle_outline,
-                          size: 56, color: colors.primary),
+                      Icon(
+                        Icons.check_circle_outline,
+                        size: 56,
+                        color: colors.primary,
+                      ),
                       const SizedBox(height: AppSpacing.md),
                       Text(
                         'Booking confirmed',
@@ -154,8 +182,8 @@ class _BookingReviewScreenState extends State<BookingReviewScreen> {
                 AppButton(
                   label: 'Done',
                   isExpanded: true,
-                  onPressed: () => Navigator.of(context)
-                      .popUntil((route) => route.isFirst),
+                  onPressed: () =>
+                      Navigator.of(context).popUntil((route) => route.isFirst),
                 ),
               const SizedBox(height: AppSpacing.sm),
               if (booking == null)

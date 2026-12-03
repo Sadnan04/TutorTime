@@ -1,5 +1,6 @@
 import '../../features/booking/data/slot_generation_service.dart';
 import '../../features/booking/domain/booking_service.dart';
+import '../../features/booking/domain/trusted_booking_gateway.dart';
 import '../../features/booking/slot_provider.dart';
 import '../../features/tutor_discovery/data/tutor_discovery_service.dart';
 import '../../features/tutor_discovery/tutor_discovery_provider.dart';
@@ -21,6 +22,7 @@ import '../firebase/repositories/firebase_auth_repository.dart';
 import '../firebase/repositories/firebase_availability_repository.dart';
 import '../firebase/repositories/firebase_booking_repository.dart';
 import '../firebase/repositories/firebase_student_repository.dart';
+import '../firebase/repositories/firebase_trusted_booking_gateway.dart';
 import '../firebase/repositories/firebase_tutor_repository.dart';
 import '../providers/auth_provider.dart';
 import '../providers/availability_provider.dart';
@@ -127,6 +129,7 @@ class AppDependencies {
   factory AppDependencies.fromRepositories({
     required AppRepositories repositories,
     FirebaseClients? firebaseClients,
+    TrustedBookingGateway? trustedBookingGateway,
     List<AppUser> discoveryUsers = const [],
     Map<String, String> tutorNames = const {},
     SlotGenerationService? slotGenerationService,
@@ -171,6 +174,7 @@ class AppDependencies {
       availabilityRepository: repositories.availability,
       tutorRepository: repositories.tutor,
       tutorNames: tutorNames,
+      trustedGateway: trustedBookingGateway,
       slotGenerationService: slots,
       clock: bookingClock,
     );
@@ -204,6 +208,7 @@ class AppDependencies {
   factory AppDependencies.firebase(
     FirebaseClients clients, {
     int queryLimit = 30,
+    TrustedBookingGateway? trustedBookingGateway,
     List<AppUser> discoveryUsers = const [],
     Map<String, String> tutorNames = const {},
     SlotGenerationService? slotGenerationService,
@@ -217,6 +222,9 @@ class AppDependencies {
     return AppDependencies.fromRepositories(
       repositories: repositories,
       firebaseClients: clients,
+      trustedBookingGateway:
+          trustedBookingGateway ??
+          FirebaseTrustedBookingGateway(app: clients.app, auth: clients.auth),
       discoveryUsers: discoveryUsers,
       tutorNames: tutorNames,
       slotGenerationService: slotGenerationService,
