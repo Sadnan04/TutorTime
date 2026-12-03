@@ -113,4 +113,9 @@
   - Updated `StudentProfileScreen` and `TutorProfileScreen` to surface `AppErrorState` with retry on profile load errors, keep edit mode open with error feedback when saves fail, and display `'Unknown user'` when display name is missing/blank.
   - Verified `dart format`, `flutter analyze --no-pub` (0 issues), and `flutter test --no-pub` (390 tests passed).
   - Remaining before closing `TUT-006`: live Firestore profile smoke test and PR review/merge.
+- `TUT-007` (Implement tutor discovery, search, and subject filters) implemented on `feature/TUT-007-tutor-discovery`:
+  - Added `TutorPage` and `PaginatedTutorRepository` (`limit = 30`, cursor-based pagination) implemented by both `InMemoryTutorRepository` and `FirebaseTutorRepository`, plus `FirebaseTutorRepository.getTutorUsersByIds` for resolving tutor identities from `/users/{uid}` with `'Unknown user'` fallback.
+  - Updated `TutorDiscoveryService`, `TutorDiscoveryProvider` (`defaultPageSize = 30`, `loadMore`, `hasMore`), `AppDependencies`, `TutorDiscoveryScreen`, `TutorCard`, and `TutorDetailsScreen` to support combined search + subject filtering, bounded pagination with `Load more`, and keeping tutors without upcoming slots visible with `"No slots"`.
+  - Verified `dart format`, `flutter analyze --no-pub` (0 issues), and `flutter test --no-pub` (398 tests passed).
+  - Remaining before closing `TUT-007`: live Firestore discovery smoke test and PR review/merge.
 - Continue using a separate feature branch and reviewed pull request for each implementation ticket.

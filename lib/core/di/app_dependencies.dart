@@ -140,10 +140,16 @@ class AppDependencies {
       tutorRepository: repositories.tutor,
     );
 
+    final tutorRepository = repositories.tutor;
     final tutorDiscoveryProvider = TutorDiscoveryProvider(
       TutorDiscoveryService(
         tutorRepository: repositories.tutor,
         users: discoveryUsers,
+        userLookup: tutorRepository is FirebaseTutorRepository
+            ? tutorRepository.getTutorUsersByIds
+            : null,
+        availabilityRepository: repositories.availability,
+        slotGenerationService: slots,
       ),
     );
 
