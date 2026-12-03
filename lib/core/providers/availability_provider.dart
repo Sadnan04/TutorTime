@@ -12,11 +12,13 @@ class AvailabilityProvider extends ChangeNotifier {
   List<WeeklyAvailability> _weeklyAvailability = const [];
   List<TimeOff> _timeOffs = const [];
   bool _isLoading = false;
+  bool _isSaving = false;
   String? _errorMessage;
 
   List<WeeklyAvailability> get weeklyAvailability => _weeklyAvailability;
   List<TimeOff> get timeOffs => _timeOffs;
   bool get isLoading => _isLoading;
+  bool get isSaving => _isSaving;
   String? get errorMessage => _errorMessage;
 
   Future<void> loadAvailability(String tutorId) async {
@@ -40,23 +42,32 @@ class AvailabilityProvider extends ChangeNotifier {
     }
   }
 
-  Future<bool> saveWeeklyAvailability(WeeklyAvailability availability) async {
+  Future<bool> _runSave(String tutorId, Future<void> Function() action) async {
+    _isSaving = true;
     _errorMessage = null;
+    notifyListeners();
 
     try {
-      await _repository.saveWeeklyAvailability(availability);
-      await loadAvailability(availability.tutorId);
+      await action();
+      await loadAvailability(tutorId);
       return _errorMessage == null;
     } catch (error) {
       _errorMessage = _formatError(error);
-      notifyListeners();
       return false;
+    } finally {
+      _isSaving = false;
+      notifyListeners();
     }
   }
 
-  Future<bool> saveTimeOff(TimeOff timeOff) async {
-    _errorMessage = null;
+  Future<bool> saveWeeklyAvailability(WeeklyAvailability availability) {
+    return _runSave(
+      availability.tutorId,
+      () => _repository.saveWeeklyAvailability(availability),
+    );
+  }
 
+  Future<bool> saveTimeOff(TimeOff timeOff) async {
     if (timeOff.id.trim().isEmpty || timeOff.tutorId.trim().isEmpty) {
       _errorMessage = 'Time-off ID and tutor ID are required.';
       notifyListeners();
@@ -69,32 +80,14 @@ class AvailabilityProvider extends ChangeNotifier {
       return false;
     }
 
-    try {
-      await _repository.saveTimeOff(timeOff);
-      await loadAvailability(timeOff.tutorId);
-      return _errorMessage == null;
-    } catch (error) {
-      _errorMessage = _formatError(error);
-      notifyListeners();
-      return false;
-    }
+    return _runSave(timeOff.tutorId, () => _repository.saveTimeOff(timeOff));
   }
 
   Future<bool> deleteTimeOff({
     required String timeOffId,
     required String tutorId,
-  }) async {
-    _errorMessage = null;
-
-    try {
-      await _repository.deleteTimeOff(timeOffId);
-      await loadAvailability(tutorId);
-      return _errorMessage == null;
-    } catch (error) {
-      _errorMessage = _formatError(error);
-      notifyListeners();
-      return false;
-    }
+  }) {
+    return _runSave(tutorId, () => _repository.deleteTimeOff(timeOffId));
   }
 
   void clearError() {
@@ -106,11 +99,16 @@ class AvailabilityProvider extends ChangeNotifier {
     _weeklyAvailability = const [];
     _timeOffs = const [];
     _isLoading = false;
+    _isSaving = false;
     _errorMessage = null;
     notifyListeners();
   }
 
   String _formatError(Object error) {
-    return error.toString().replaceFirst('Exception: ', '');
+    return error
+        .toString()
+        .replaceFirst('Exception: ', '')
+        .replaceFirst('Bad state: ', '')
+        .replaceFirst('Invalid argument(s): ', '');
   }
 }

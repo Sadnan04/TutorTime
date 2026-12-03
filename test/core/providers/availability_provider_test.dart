@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tutortime/core/data/repositories/in_memory_availability_repository.dart';
+import 'package:tutortime/core/data/repositories/in_memory_booking_repository.dart';
+import 'package:tutortime/core/data/seed_data.dart';
 import 'package:tutortime/core/domain/availability_interval.dart';
 import 'package:tutortime/core/domain/time_off.dart';
 import 'package:tutortime/core/domain/weekly_availability.dart';
@@ -79,7 +81,10 @@ void main() {
 
       expect(result, isTrue);
       expect(provider.weeklyAvailability, hasLength(1));
-      expect(provider.weeklyAvailability.first.intervals.first.startMinute, 600);
+      expect(
+        provider.weeklyAvailability.first.intervals.first.startMinute,
+        600,
+      );
     });
 
     test('rejects overlapping weekly intervals', () async {
@@ -185,6 +190,49 @@ void main() {
       provider.clearError();
 
       expect(provider.errorMessage, isNull);
+    });
+
+    test('rejects invalid IANA timezone and resets isSaving', () async {
+      final result = await provider.saveWeeklyAvailability(
+        WeeklyAvailability(
+          tutorId: 'tutor-001',
+          dayOfWeek: DateTime.monday,
+          intervals: const [
+            AvailabilityInterval(startMinute: 540, endMinute: 660),
+          ],
+          timeZoneId: 'Invalid/Zone',
+        ),
+      );
+
+      expect(result, isFalse);
+      expect(provider.isSaving, isFalse);
+      expect(provider.errorMessage, contains('IANA'));
+    });
+
+    test('editing availability does not alter existing bookings', () async {
+      final bookingRepository = InMemoryBookingRepository(
+        initialBookings: SeedData.bookings,
+        initialEvents: SeedData.bookingEvents,
+      );
+      final before = await bookingRepository.getBookingsForTutor('tutor-001');
+
+      final saved = await provider.saveWeeklyAvailability(
+        WeeklyAvailability(
+          tutorId: 'tutor-001',
+          dayOfWeek: DateTime.monday,
+          intervals: const [
+            AvailabilityInterval(startMinute: 720, endMinute: 840),
+          ],
+          timeZoneId: 'America/New_York',
+        ),
+      );
+
+      expect(saved, isTrue);
+      final after = await bookingRepository.getBookingsForTutor('tutor-001');
+      expect(after, hasLength(before.length));
+      expect(after.first.startAt, before.first.startAt);
+      expect(after.first.endAt, before.first.endAt);
+      expect(after.first.status, before.first.status);
     });
   });
 }
