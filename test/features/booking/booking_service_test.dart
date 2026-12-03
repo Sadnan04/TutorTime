@@ -1,0 +1,448 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tutortime/core/data/repositories/in_memory_availability_repository.dart';
+import 'package:tutortime/core/data/repositories/in_memory_booking_repository.dart';
+import 'package:tutortime/core/data/repositories/in_memory_tutor_repository.dart';
+import 'package:tutortime/core/domain/availability_interval.dart';
+import 'package:tutortime/core/domain/booking.dart';
+import 'package:tutortime/core/domain/booking_event_type.dart';
+import 'package:tutortime/core/domain/booking_status.dart';
+import 'package:tutortime/core/domain/time_off.dart';
+import 'package:tutortime/core/domain/tutor_profile.dart';
+import 'package:tutortime/core/domain/weekly_availability.dart';
+import 'package:tutortime/features/booking/domain/booking_service.dart';
+
+class BookingFixture {
+  DateTime now = DateTime.utc(2026, 12, 2);
+
+  final bookingRepository = InMemoryBookingRepository();
+  final tutorRepository = InMemoryTutorRepository();
+
+  late final availabilityRepository = InMemoryAvailabilityRepository(
+    initialWeeklyAvailability: [
+      WeeklyAvailability(
+        tutorId: 'tutor-1',
+        dayOfWeek: DateTime.wednesday,
+        intervals: const [
+          AvailabilityInterval(startMinute: 540, endMinute: 660),
+        ],
+        timeZoneId: 'Asia/Dhaka',
+      ),
+    ],
+  );
+
+  late final service = BookingService(
+    bookingRepository: bookingRepository,
+    availabilityRepository: availabilityRepository,
+    tutorRepository: tutorRepository,
+    tutorNames: const {'tutor-1': 'Tutor One'},
+    clock: () => now,
+  );
+
+  Future<void> initialize() async {
+    await tutorRepository.saveTutorProfile(
+      const TutorProfile(
+        userId: 'tutor-1',
+        subjects: ['Mathematics'],
+        biography: 'Experienced tutor',
+        sessionMinutes: 60,
+        hourlyRate: 800,
+        currency: 'BDT',
+      ),
+    );
+  }
+
+  DateTime get firstSlot => DateTime.utc(2026, 12, 2, 3);
+  DateTime get secondSlot => DateTime.utc(2026, 12, 2, 4);
+
+  Future<Booking> create({String studentId = 'student-1', DateTime? startAt}) {
+    return service.createBooking(
+      studentId: studentId,
+      tutorId: 'tutor-1',
+      startAt: startAt ?? firstSlot,
+    );
+  }
+
+  Booking existingBooking({
+    required String id,
+    required String studentId,
+    required String tutorId,
+    required DateTime startAt,
+    BookingStatus status = BookingStatus.upcoming,
+  }) {
+    return Booking(
+      id: id,
+      studentId: studentId,
+      tutorId: tutorId,
+      subject: 'Mathematics',
+      startAt: startAt,
+      endAt: startAt.add(const Duration(hours: 1)),
+      sessionMinutes: 60,
+      tutorNameSnapshot: 'Previous Tutor',
+      hourlyRateSnapshot: 500,
+      currencySnapshot: 'BDT',
+      status: status,
+    );
+  }
+}
+
+void main() {
+  late BookingFixture fixture;
+
+  setUp(() async {
+    fixture = BookingFixture();
+    await fixture.initialize();
+  });
+
+  group('BookingService', () {
+    test('creates a booking with a deterministic ID and snapshots', () async {
+      final booking = await fixture.create();
+
+      expect(booking.id, 'tutor-1_${fixture.firstSlot.microsecondsSinceEpoch}');
+      expect(booking.startAt, fixture.firstSlot);
+      expect(booking.endAt, fixture.firstSlot.add(const Duration(hours: 1)));
+      expect(booking.sessionMinutes, 60);
+      expect(booking.tutorNameSnapshot, 'Tutor One');
+      expect(booking.hourlyRateSnapshot, 800);
+      expect(booking.currencySnapshot, 'BDT');
+    });
+
+    test(
+      'allows only one of two competing requests for the same slot',
+      () async {
+        final results = await Future.wait(
+          [fixture.create(), fixture.create(studentId: 'student-2')].map((
+            request,
+          ) async {
+            try {
+              return await request;
+            } catch (_) {
+              return null;
+            }
+          }),
+        );
+
+        expect(results.whereType<Booking>(), hasLength(1));
+        expect(
+          await fixture.bookingRepository.getBookingsForTutor('tutor-1'),
+          hasLength(1),
+        );
+      },
+    );
+
+    test('rejects a slot that starts in the past', () async {
+      fixture.now = DateTime.utc(2026, 12, 2, 3, 1);
+
+      await expectLater(fixture.create(), throwsA(isA<StateError>()));
+    });
+
+    test('rejects a slot starting less than one hour from now', () async {
+      fixture.now = DateTime.utc(2026, 12, 2, 2, 1);
+
+      await expectLater(fixture.create(), throwsA(isA<StateError>()));
+    });
+
+    test('rejects tutor time-off conflicts', () async {
+      await fixture.availabilityRepository.saveTimeOff(
+        TimeOff(
+          id: 'off-1',
+          tutorId: 'tutor-1',
+          startAt: DateTime.utc(2026, 12, 2, 3, 30),
+          endAt: DateTime.utc(2026, 12, 2, 3, 45),
+        ),
+      );
+
+      await expectLater(fixture.create(), throwsA(isA<StateError>()));
+    });
+
+    test('rejects overlapping bookings across different tutors', () async {
+      await fixture.bookingRepository.saveChanges(
+        bookings: [
+          fixture.existingBooking(
+            id: 'other-tutor-booking',
+            studentId: 'student-1',
+            tutorId: 'tutor-2',
+            startAt: fixture.firstSlot,
+          ),
+        ],
+        events: [],
+      );
+
+      await expectLater(fixture.create(), throwsA(isA<StateError>()));
+    });
+
+    test('rejects a fourth upcoming booking for the same student', () async {
+      await fixture.bookingRepository.saveChanges(
+        bookings: [
+          for (var i = 0; i < 3; i++)
+            fixture.existingBooking(
+              id: 'existing-$i',
+              studentId: 'student-1',
+              tutorId: 'other-tutor-$i',
+              startAt: DateTime.utc(2026, 12, 3 + i, 3),
+            ),
+        ],
+        events: [],
+      );
+
+      await expectLater(fixture.create(), throwsA(isA<StateError>()));
+    });
+
+    test(
+      'allows student cancellation exactly two hours before session',
+      () async {
+        fixture.now = DateTime.utc(2026, 12, 2, 1);
+        final booking = await fixture.create();
+
+        await fixture.service.cancelByStudent(
+          bookingId: booking.id,
+          studentId: 'student-1',
+          reason: 'Schedule changed',
+        );
+
+        final cancelled = await fixture.bookingRepository.getBookingById(
+          booking.id,
+        );
+        expect(cancelled?.status, BookingStatus.cancelled);
+      },
+    );
+
+    test(
+      'rejects student cancellation with less than two hours notice',
+      () async {
+        final booking = await fixture.create();
+        fixture.now = DateTime.utc(2026, 12, 2, 1, 1);
+
+        await expectLater(
+          fixture.service.cancelByStudent(
+            bookingId: booking.id,
+            studentId: 'student-1',
+          ),
+          throwsA(isA<StateError>()),
+        );
+
+        final unchanged = await fixture.bookingRepository.getBookingById(
+          booking.id,
+        );
+        expect(unchanged?.status, BookingStatus.upcoming);
+      },
+    );
+
+    test('requires a reason for tutor cancellation', () async {
+      final booking = await fixture.create();
+
+      await expectLater(
+        fixture.service.cancelByTutor(
+          bookingId: booking.id,
+          tutorId: 'tutor-1',
+          reason: '  ',
+        ),
+        throwsA(isA<StateError>()),
+      );
+
+      expect(
+        (await fixture.bookingRepository.getBookingById(booking.id))?.status,
+        BookingStatus.upcoming,
+      );
+    });
+
+    test('retains cancellation and creation lifecycle events', () async {
+      final booking = await fixture.create();
+
+      await fixture.service.cancelByStudent(
+        bookingId: booking.id,
+        studentId: 'student-1',
+        reason: 'No longer needed',
+      );
+
+      final events = await fixture.bookingRepository.getBookingEvents(
+        booking.id,
+      );
+
+      expect(events, hasLength(2));
+      expect(
+        events.every((event) => event.occurredAt == fixture.now.toUtc()),
+        isTrue,
+      );
+      expect(
+        events.map((event) => event.eventType),
+        containsAll([
+          BookingEventType.bookingCreated,
+          BookingEventType.bookingCancelled,
+        ]),
+      );
+      expect(
+        events
+            .lastWhere(
+              (event) => event.eventType == BookingEventType.bookingCancelled,
+            )
+            .reason,
+        'No longer needed',
+      );
+    });
+
+    test('allows a cancelled slot to be booked again', () async {
+      final original = await fixture.create();
+
+      await fixture.service.cancelByStudent(
+        bookingId: original.id,
+        studentId: 'student-1',
+      );
+
+      final replacement = await fixture.create(studentId: 'student-2');
+
+      expect(replacement.id, original.id);
+      expect(replacement.status, BookingStatus.upcoming);
+
+      final history = await fixture.bookingRepository.getBookingHistory(
+        original.id,
+      );
+      expect(history, hasLength(3));
+      expect(history[0].status, BookingStatus.upcoming);
+      expect(history[1].status, BookingStatus.cancelled);
+      expect(history.last.status, BookingStatus.upcoming);
+      expect(history[1].studentId, 'student-1');
+      expect(history.last.studentId, 'student-2');
+
+      final events = await fixture.bookingRepository.getBookingEvents(
+        original.id,
+      );
+      expect(events, hasLength(3));
+    });
+
+    test('failed rescheduling leaves the original booking unchanged', () async {
+      final original = await fixture.create();
+
+      await expectLater(
+        fixture.service.reschedule(
+          bookingId: original.id,
+          studentId: 'student-1',
+          replacementStartAt: DateTime.utc(2026, 12, 2, 6),
+        ),
+        throwsA(isA<StateError>()),
+      );
+
+      final unchanged = await fixture.bookingRepository.getBookingById(
+        original.id,
+      );
+      expect(unchanged?.status, BookingStatus.upcoming);
+      expect(
+        await fixture.bookingRepository.getBookingsForStudent('student-1'),
+        hasLength(1),
+      );
+    });
+
+    test(
+      'successful rescheduling retains both booking event histories',
+      () async {
+        final original = await fixture.create();
+
+        final replacement = await fixture.service.reschedule(
+          bookingId: original.id,
+          studentId: 'student-1',
+          replacementStartAt: fixture.secondSlot,
+        );
+
+        expect(replacement.status, BookingStatus.upcoming);
+        expect(replacement.startAt, fixture.secondSlot);
+        expect(
+          (await fixture.bookingRepository.getBookingById(original.id))?.status,
+          BookingStatus.cancelled,
+        );
+
+        final originalEvents = await fixture.bookingRepository.getBookingEvents(
+          original.id,
+        );
+        final replacementEvents = await fixture.bookingRepository
+            .getBookingEvents(replacement.id);
+
+        expect(
+          originalEvents.map((event) => event.eventType),
+          contains(BookingEventType.bookingRescheduled),
+        );
+        expect(
+          replacementEvents.map((event) => event.eventType),
+          contains(BookingEventType.bookingCreated),
+        );
+
+        final originalHistory = await fixture.bookingRepository
+            .getBookingHistory(original.id);
+        final replacementHistory = await fixture.bookingRepository
+            .getBookingHistory(replacement.id);
+        expect(originalHistory, hasLength(2));
+        expect(originalHistory.first.status, BookingStatus.upcoming);
+        expect(originalHistory.last.status, BookingStatus.cancelled);
+        expect(replacementHistory, hasLength(1));
+        expect(replacementHistory.single.status, BookingStatus.upcoming);
+        expect(
+          [
+            ...originalEvents,
+            ...replacementEvents,
+          ].every((event) => event.occurredAt == fixture.now.toUtc()),
+          isTrue,
+        );
+      },
+    );
+
+    test('preserves booking snapshots after tutor profile changes', () async {
+      final booking = await fixture.create();
+
+      await fixture.tutorRepository.saveTutorProfile(
+        const TutorProfile(
+          userId: 'tutor-1',
+          subjects: ['Physics'],
+          biography: 'Updated profile',
+          sessionMinutes: 30,
+          hourlyRate: 1200,
+          currency: 'USD',
+        ),
+      );
+
+      final saved = await fixture.bookingRepository.getBookingById(booking.id);
+
+      expect(saved?.subject, 'Mathematics');
+      expect(saved?.sessionMinutes, 60);
+      expect(saved?.tutorNameSnapshot, 'Tutor One');
+      expect(saved?.hourlyRateSnapshot, 800);
+      expect(saved?.currencySnapshot, 'BDT');
+    });
+
+    test('allows tutor to mark an ended session completed', () async {
+      final booking = await fixture.create();
+      fixture.now = DateTime.utc(2026, 12, 2, 4, 1);
+
+      await fixture.service.markCompleted(
+        bookingId: booking.id,
+        tutorId: 'tutor-1',
+      );
+
+      expect(
+        (await fixture.bookingRepository.getBookingById(booking.id))?.status,
+        BookingStatus.completed,
+      );
+    });
+
+    test(
+      'allows tutor to mark an ended session no-show with a reason',
+      () async {
+        final booking = await fixture.create();
+        fixture.now = DateTime.utc(2026, 12, 2, 4, 1);
+
+        await fixture.service.markNoShow(
+          bookingId: booking.id,
+          tutorId: 'tutor-1',
+          reason: 'Student did not attend',
+        );
+
+        expect(
+          (await fixture.bookingRepository.getBookingById(booking.id))?.status,
+          BookingStatus.noShow,
+        );
+
+        final events = await fixture.bookingRepository.getBookingEvents(
+          booking.id,
+        );
+        expect(events.last.reason, 'Student did not attend');
+      },
+    );
+  });
+}

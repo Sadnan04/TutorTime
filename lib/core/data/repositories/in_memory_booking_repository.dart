@@ -17,11 +17,22 @@ class InMemoryBookingRepository implements BookingRepository {
   }
 
   final Map<String, Booking> _bookings = {};
+  final Map<String, List<Booking>> _bookingHistory = {};
   final Map<String, BookingEvent> _events = {};
 
   @override
   Future<Booking?> getBookingById(String bookingId) async {
     return _bookings[bookingId];
+  }
+
+  @override
+  Future<List<Booking>> getBookingHistory(String bookingId) async {
+    final history = _bookingHistory[bookingId] ?? const <Booking>[];
+    final current = _bookings[bookingId];
+    return List.unmodifiable([
+      ...history,
+      ?current,
+    ]);
   }
 
   @override
@@ -64,6 +75,10 @@ class InMemoryBookingRepository implements BookingRepository {
     }
 
     for (final booking in bookings) {
+      final previous = _bookings[booking.id];
+      if (previous != null && !identical(previous, booking)) {
+        _bookingHistory.putIfAbsent(booking.id, () => []).add(previous);
+      }
       _bookings[booking.id] = booking;
     }
 

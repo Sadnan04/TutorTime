@@ -46,7 +46,7 @@
 | TUT-029 | Domain models, repository interfaces and local data foundation | TUT-001 | Draft |
 | TUT-030 | Local authentication simulation, roles and profile management | TUT-029 | Draft |
 | TUT-031 | Local tutor discovery, availability and 14-day slot generation | TUT-029 | Draft |
-| TUT-032 | Local booking, overlap protection, cancellation and rescheduling | TUT-029, TUT-031 | Draft |
+| TUT-032 | Local booking, overlap protection, cancellation and rescheduling | TUT-029, TUT-031 | Completed |
 | TUT-033 | Unit and widget testing | TUT-021–TUT-032 | Draft |
 | TUT-034 | Local integration and edge-case testing | TUT-033 | Draft |
 

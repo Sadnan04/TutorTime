@@ -1,4 +1,4 @@
-import '../../../core/domain/booking.dart';
+﻿import '../../../core/domain/booking.dart';
 import '../../../core/domain/booking_event.dart';
 import '../../../core/domain/booking_event_type.dart';
 import '../../../core/domain/booking_status.dart';
@@ -100,7 +100,7 @@ class BookingService {
     );
 
     final matchingSlot = slots.where(
-      (slot) => slot.startsAt.toUtc() == start,
+      (slot) => slot.startsAt.toUtc().isAtSameMomentAs(start),
     );
     if (matchingSlot.isEmpty) {
       throw StateError('The selected slot is no longer available.');

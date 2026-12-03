@@ -18,6 +18,9 @@ class BookingProvider extends ChangeNotifier {
   bool isLoading = false;
   String? errorMessage;
 
+  Future<List<Booking>> getBookingHistory(String bookingId) {
+    return _repository.getBookingHistory(bookingId);
+  }
   Future<List<Booking>> getBookingsForStudent(String studentId) {
     return _repository.getBookingsForStudent(studentId);
   }

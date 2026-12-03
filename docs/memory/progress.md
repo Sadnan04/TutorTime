@@ -79,8 +79,16 @@
 - Tutor profile scrolling regression test added and verified.
 - Ticket index updated with TUT-024 marked Completed.
 
+## TUT-032 completion
+
+- Local booking lifecycle, overlap protection, cancellation, rescheduling, and lifecycle history implemented.
+- All 24 acceptance criteria reviewed and checked in 	ickets/TUT-032.md.
+- BookingService tests: 17 passed; BookingProvider tests: 3 passed.
+- Full project verification: `flutter test` passed with all 342 tests; `flutter analyze` reported no issues.
+- Prototype limitations documented: in-memory data and same-service-instance serialization only; no distributed or multi-device booking guarantees.
+- docs/planning/task-map.md and docs/planning/ticket-index.json updated to Completed.
 ## Next action
 
-- Review TUT-025 (Tutor discovery and profile details UI), currently Draft, before deciding whether to mark it Ready.
+- Review TUT-033 (Unit and widget testing), currently Draft, and confirm its scope against the completed local business logic.
 - Continue using a separate feature branch and reviewed pull request for each implementation ticket.
 - Keep Firebase integration deferred until the UI, local business logic, and local testing phases are complete.
