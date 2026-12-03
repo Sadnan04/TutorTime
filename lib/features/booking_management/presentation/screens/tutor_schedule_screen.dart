@@ -1,36 +1,74 @@
 import 'package:flutter/material.dart';
 
-import '../../../../core/data/seed_data.dart';
 import '../../../../core/domain/booking.dart';
 import '../../../../core/domain/booking_status.dart';
 import '../../../../core/domain/repositories/booking_repository.dart';
+import '../../../../core/providers/auth_scope.dart';
+import '../../../../core/providers/booking_provider.dart';
+import '../../../../core/providers/booking_scope.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../widgets/booking_status_chip.dart';
 import '../widgets/cancellation_reason_dialog.dart';
 
 class TutorScheduleScreen extends StatefulWidget {
-  const TutorScheduleScreen({
-    super.key,
-    required this.repository,
-    required this.tutorId,
-  });
+  const TutorScheduleScreen({super.key, this.repository, this.tutorId});
 
-  final BookingRepository repository;
-  final String tutorId;
+  final BookingRepository? repository;
+  final String? tutorId;
 
   @override
   State<TutorScheduleScreen> createState() => _TutorScheduleScreenState();
 }
 
 class _TutorScheduleScreenState extends State<TutorScheduleScreen> {
-  late Future<List<Booking>> _bookingsFuture;
+  Future<List<Booking>>? _bookingsFuture;
+  BookingProvider? _bookingProvider;
+  String? _effectiveTutorId;
+  int _lastMutationVersion = -1;
   DateTime _selectedDate = DateUtils.dateOnly(DateTime.now());
   bool _weekView = false;
 
   @override
-  void initState() {
-    super.initState();
-    _bookingsFuture = widget.repository.getBookingsForTutor(widget.tutorId);
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+
+    final provider = BookingScope.maybeOf(context);
+    final tutorId =
+        widget.tutorId ?? AuthScope.maybeOf(context)?.currentUser?.id;
+    final mutationVersion = provider?.mutationVersion ?? 0;
+
+    if (_bookingsFuture == null ||
+        !identical(provider, _bookingProvider) ||
+        tutorId != _effectiveTutorId ||
+        mutationVersion != _lastMutationVersion) {
+      _bookingProvider = provider;
+      _effectiveTutorId = tutorId;
+      _lastMutationVersion = mutationVersion;
+      _loadBookings();
+    }
+  }
+
+  void _loadBookings() {
+    final provider = _bookingProvider;
+    final tutorId = _effectiveTutorId;
+
+    if (tutorId == null || tutorId.isEmpty) {
+      _bookingsFuture = Future.value(const <Booking>[]);
+      return;
+    }
+
+    if (provider != null) {
+      _bookingsFuture = provider.getBookingsForTutor(tutorId);
+      return;
+    }
+
+    final repository = widget.repository;
+    if (repository != null) {
+      _bookingsFuture = repository.getBookingsForTutor(tutorId);
+      return;
+    }
+
+    _bookingsFuture = Future.value(const <Booking>[]);
   }
 
   DateTime get _rangeStart {
@@ -55,27 +93,85 @@ class _TutorScheduleScreenState extends State<TutorScheduleScreen> {
   }
 
   String _studentName(String studentId) {
-    return SeedData.users
-            .where((user) => user.id == studentId)
-            .map((user) => user.name)
-            .firstOrNull ??
-        'Student';
+    final provider = _bookingProvider;
+    if (provider != null) {
+      return provider.resolveUserName(studentId);
+    }
+    return 'Unknown user';
+  }
+
+  void _showSnackBar(String message, {bool isError = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: isError ? Theme.of(context).colorScheme.error : null,
+        ),
+      );
   }
 
   Future<void> _showStatusConfirmation(
     Booking booking,
     BookingStatus status,
   ) async {
+    final provider = BookingScope.maybeOf(context);
+    final tutorId = _effectiveTutorId;
     final action = status == BookingStatus.completed ? 'Completed' : 'No-show';
+
+    if (provider == null || tutorId == null) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text('Mark as $action?'),
+          content: Text(
+            'Mark ${booking.subject} with ${_studentName(booking.studentId)} '
+            'as $action?\n\n'
+            'Prototype only. No booking changes will be saved.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Back'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Confirm'),
+            ),
+          ],
+        ),
+      );
+
+      if (confirmed == true && mounted) {
+        _showSnackBar('Prototype only: $action was not saved.');
+      }
+      return;
+    }
+
+    String? noShowReason;
+    if (status == BookingStatus.noShow) {
+      noShowReason = await showDialog<String>(
+        context: context,
+        builder: (dialogContext) => const CancellationReasonDialog(
+          title: 'Mark as No-show',
+          fieldLabel: 'Required no-show reason',
+          hintText: 'Add a note explaining the no-show',
+        ),
+      );
+      if (noShowReason == null || !mounted) return;
+    }
 
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text('Mark as $action?'),
         content: Text(
-          'Mark ${booking.subject} with ${_studentName(booking.studentId)} '
-          'as $action?\n\n'
-          'Prototype only. No booking changes will be saved.',
+          noShowReason == null
+              ? 'Mark ${booking.subject} with ${_studentName(booking.studentId)} '
+                    'as $action?'
+              : 'Mark ${booking.subject} with ${_studentName(booking.studentId)} '
+                    'as $action?\n\nReason: $noShowReason',
         ),
         actions: [
           TextButton(
@@ -90,9 +186,26 @@ class _TutorScheduleScreenState extends State<TutorScheduleScreen> {
       ),
     );
 
-    if (confirmed == true && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Prototype only: $action was not saved.')),
+    if (confirmed != true || !mounted) return;
+
+    try {
+      if (status == BookingStatus.completed) {
+        await provider.markCompleted(bookingId: booking.id, tutorId: tutorId);
+      } else {
+        await provider.markNoShow(
+          bookingId: booking.id,
+          tutorId: tutorId,
+          reason: noShowReason!,
+        );
+      }
+      if (!mounted) return;
+      setState(_loadBookings);
+      _showSnackBar('Session marked as $action.');
+    } catch (error) {
+      _showSnackBar(
+        provider.errorMessage ??
+            error.toString().replaceFirst('Bad state: ', ''),
+        isError: true,
       );
     }
   }
@@ -108,13 +221,19 @@ class _TutorScheduleScreenState extends State<TutorScheduleScreen> {
 
     if (reason == null || !mounted) return;
 
+    final provider = BookingScope.maybeOf(context);
+    final tutorId = _effectiveTutorId;
+    final isPrototypeOnly = provider == null || tutorId == null;
+
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Confirm cancellation'),
         content: Text(
-          'Reason: $reason\n\n'
-          'Prototype only. No booking changes will be saved.',
+          isPrototypeOnly
+              ? 'Reason: $reason\n\n'
+                    'Prototype only. No booking changes will be saved.'
+              : 'Reason: $reason',
         ),
         actions: [
           TextButton(
@@ -129,26 +248,41 @@ class _TutorScheduleScreenState extends State<TutorScheduleScreen> {
       ),
     );
 
-    if (confirmed == true && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Prototype only: cancellation was not saved.'),
-        ),
+    if (confirmed != true || !mounted) return;
+
+    if (isPrototypeOnly) {
+      _showSnackBar('Prototype only: cancellation was not saved.');
+      return;
+    }
+
+    try {
+      await provider.cancelByTutor(
+        bookingId: booking.id,
+        tutorId: tutorId,
+        reason: reason,
+      );
+      if (!mounted) return;
+      setState(_loadBookings);
+      _showSnackBar('Session cancelled.');
+    } catch (error) {
+      _showSnackBar(
+        provider.errorMessage ??
+            error.toString().replaceFirst('Bad state: ', ''),
+        isError: true,
       );
     }
   }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final dateLabel = _weekView
         ? '${MaterialLocalizations.of(context).formatMediumDate(_rangeStart)}'
-            ' – ${MaterialLocalizations.of(context).formatMediumDate(_rangeEnd.subtract(const Duration(days: 1)))}'
+              ' – ${MaterialLocalizations.of(context).formatMediumDate(_rangeEnd.subtract(const Duration(days: 1)))}'
         : MaterialLocalizations.of(context).formatFullDate(_selectedDate);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Tutor Schedule'),
-      ),
+      appBar: AppBar(title: const Text('Tutor Schedule')),
       body: Column(
         children: [
           Padding(
@@ -223,8 +357,7 @@ class _TutorScheduleScreenState extends State<TutorScheduleScreen> {
                   final date = booking.startAt.toLocal();
                   return !date.isBefore(_rangeStart) &&
                       date.isBefore(_rangeEnd);
-                }).toList()
-                  ..sort((a, b) => a.startAt.compareTo(b.startAt));
+                }).toList()..sort((a, b) => a.startAt.compareTo(b.startAt));
 
                 if (bookings.isEmpty) {
                   return const Center(
@@ -253,8 +386,7 @@ class _TutorScheduleScreenState extends State<TutorScheduleScreen> {
                     final localStart = booking.startAt.toLocal();
                     final time = MaterialLocalizations.of(context)
                         .formatTimeOfDay(TimeOfDay.fromDateTime(localStart));
-                    final canManage =
-                        booking.status == BookingStatus.upcoming;
+                    final canManage = booking.status == BookingStatus.upcoming;
 
                     return Card(
                       child: Padding(
@@ -292,7 +424,11 @@ class _TutorScheduleScreenState extends State<TutorScheduleScreen> {
                             Text('$time • ${booking.sessionMinutes} minutes'),
                             const SizedBox(height: AppSpacing.sm),
                             Text(
-                              'Booking note: Not available in the current sample data.',
+                              booking.note != null && booking.note!.isNotEmpty
+                                  ? 'Booking note: ${booking.note}'
+                                  : _bookingProvider != null
+                                  ? 'Booking note: None'
+                                  : 'Booking note: Not available in the current sample data.',
                               style: theme.textTheme.bodySmall,
                             ),
                             if (canManage) ...[
@@ -302,30 +438,40 @@ class _TutorScheduleScreenState extends State<TutorScheduleScreen> {
                                 runSpacing: AppSpacing.sm,
                                 children: [
                                   OutlinedButton(
-                                    onPressed: () => _showStatusConfirmation(
-                                      booking,
-                                      BookingStatus.completed,
-                                    ),
+                                    onPressed:
+                                        _bookingProvider?.isLoading == true
+                                        ? null
+                                        : () => _showStatusConfirmation(
+                                            booking,
+                                            BookingStatus.completed,
+                                          ),
                                     child: const Text('Completed'),
                                   ),
                                   OutlinedButton(
-                                    onPressed: () => _showStatusConfirmation(
-                                      booking,
-                                      BookingStatus.noShow,
-                                    ),
+                                    onPressed:
+                                        _bookingProvider?.isLoading == true
+                                        ? null
+                                        : () => _showStatusConfirmation(
+                                            booking,
+                                            BookingStatus.noShow,
+                                          ),
                                     child: const Text('No-show'),
                                   ),
                                   TextButton(
-                                    onPressed: () =>
-                                        _showCancellationDialog(booking),
+                                    onPressed:
+                                        _bookingProvider?.isLoading == true
+                                        ? null
+                                        : () =>
+                                              _showCancellationDialog(booking),
                                     child: const Text('Cancel session'),
                                   ),
                                 ],
                               ),
-                              Text(
-                                'Prototype actions only. Changes are not saved.',
-                                style: theme.textTheme.bodySmall,
-                              ),
+                              if (_bookingProvider == null)
+                                Text(
+                                  'Prototype actions only. Changes are not saved.',
+                                  style: theme.textTheme.bodySmall,
+                                ),
                             ],
                           ],
                         ),
@@ -341,5 +487,3 @@ class _TutorScheduleScreenState extends State<TutorScheduleScreen> {
     );
   }
 }
-
-

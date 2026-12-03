@@ -22,6 +22,7 @@ class BookingMapper {
         BookingStatus.completed => 'completed',
         BookingStatus.noShow => 'noShow',
       },
+      if (booking.note != null) 'note': booking.note,
     };
   }
 
@@ -48,6 +49,7 @@ class BookingMapper {
       hourlyRateSnapshot: (map['hourlyRateSnapshot'] as num).toDouble(),
       currencySnapshot: map['currencySnapshot'] as String,
       status: status,
+      note: map['note'] as String?,
     );
   }
 }

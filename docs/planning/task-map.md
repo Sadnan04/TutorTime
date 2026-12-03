@@ -1,4 +1,4 @@
-﻿# TutorTime Ticket Dependency Map
+# TutorTime Ticket Dependency Map
 
 ## Implementation phases
 
@@ -48,7 +48,7 @@
 | TUT-031 | Local tutor discovery, availability and 14-day slot generation | TUT-029 | Draft |
 | TUT-032 | Local booking, overlap protection, cancellation and rescheduling | TUT-029, TUT-031 | Completed |
 | TUT-033 | Unit and widget testing | TUT-021–TUT-032 | Draft |
-| TUT-034 | Local integration and edge-case testing | TUT-033 | Draft |
+| TUT-034 | Local integration and edge-case testing | TUT-033 | Completed |
 
 ## Dependency flow
 

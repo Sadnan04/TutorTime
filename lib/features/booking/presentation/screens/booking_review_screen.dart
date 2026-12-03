@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 
 import '../../../../core/domain/booking.dart';
 import '../../../../core/domain/user_role.dart';
@@ -53,13 +53,15 @@ class _BookingReviewScreenState extends State<BookingReviewScreen> {
         studentId: user.id,
         tutorId: widget.tutor.id,
         startAt: widget.slot.startsAt,
+        note: widget.note,
       );
 
       if (!mounted) return;
 
       if (booking == null) {
         setState(() {
-          _errorMessage = BookingScope.of(context).errorMessage ??
+          _errorMessage =
+              BookingScope.of(context).errorMessage ??
               'The booking could not be saved.';
         });
         return;
@@ -94,8 +96,11 @@ class _BookingReviewScreenState extends State<BookingReviewScreen> {
                 AppCard(
                   child: Column(
                     children: [
-                      Icon(Icons.check_circle_outline,
-                          size: 56, color: colors.primary),
+                      Icon(
+                        Icons.check_circle_outline,
+                        size: 56,
+                        color: colors.primary,
+                      ),
                       const SizedBox(height: AppSpacing.md),
                       Text(
                         'Booking confirmed',
@@ -154,8 +159,8 @@ class _BookingReviewScreenState extends State<BookingReviewScreen> {
                 AppButton(
                   label: 'Done',
                   isExpanded: true,
-                  onPressed: () => Navigator.of(context)
-                      .popUntil((route) => route.isFirst),
+                  onPressed: () =>
+                      Navigator.of(context).popUntil((route) => route.isFirst),
                 ),
               const SizedBox(height: AppSpacing.sm),
               if (booking == null)

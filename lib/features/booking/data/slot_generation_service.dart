@@ -1,4 +1,4 @@
-﻿import 'package:timezone/data/latest.dart' as timezone_data;
+import 'package:timezone/data/latest.dart' as timezone_data;
 import 'package:timezone/timezone.dart' as tz;
 
 import '../../../core/domain/time_off.dart';
@@ -39,11 +39,7 @@ class SlotGenerationService {
 
     final location = tz.getLocation(timeZoneId);
     final localNow = tz.TZDateTime.from(now.toUtc(), location);
-    final firstDate = DateTime(
-      localNow.year,
-      localNow.month,
-      localNow.day,
-    );
+    final firstDate = DateTime(localNow.year, localNow.month, localNow.day);
     final cutoffUtc = now.toUtc().add(const Duration(hours: 1));
 
     final tutorTimeOffs = timeOffs
@@ -65,11 +61,23 @@ class SlotGenerationService {
 
       for (final schedule in daySchedules) {
         for (final interval in schedule.intervals) {
-          final lastStart = interval.endMinute - sessionMinutes;
+          var effectiveEndMinute = interval.endMinute;
+          if (interval.endMinute == 24 * 60) {
+            final nextDate = DateTime(date.year, date.month, date.day + 1);
+            final nextDayCarryover = schedules
+                .where((next) => next.dayOfWeek == nextDate.weekday)
+                .expand((next) => next.intervals)
+                .where((nextInterval) => nextInterval.startMinute == 0)
+                .map((nextInterval) => nextInterval.endMinute)
+                .fold<int>(0, (maxEnd, end) => end > maxEnd ? end : maxEnd);
+            effectiveEndMinute += nextDayCarryover;
+          }
+
+          final lastStart = effectiveEndMinute - sessionMinutes;
 
           for (
             var startMinute = interval.startMinute;
-            startMinute <= lastStart;
+            startMinute <= lastStart && startMinute < 24 * 60;
             startMinute += sessionMinutes
           ) {
             final startHour = startMinute ~/ 60;
@@ -93,20 +101,20 @@ class SlotGenerationService {
               continue;
             }
 
-            final startUtc = localStart.toUtc();
-            final endUtc = startUtc.add(
-              Duration(minutes: sessionMinutes),
+            final startUtc = DateTime.fromMicrosecondsSinceEpoch(
+              localStart.microsecondsSinceEpoch,
+              isUtc: true,
             );
+            final endUtc = startUtc.add(Duration(minutes: sessionMinutes));
 
             if (startUtc.isBefore(cutoffUtc)) continue;
 
-            final intervalEndMinute = interval.endMinute;
             final endDate = DateTime(
               date.year,
               date.month,
-              date.day + intervalEndMinute ~/ (24 * 60),
+              date.day + effectiveEndMinute ~/ (24 * 60),
             );
-            final endRemainder = intervalEndMinute % (24 * 60);
+            final endRemainder = effectiveEndMinute % (24 * 60);
             final localIntervalEnd = tz.TZDateTime(
               location,
               endDate.year,

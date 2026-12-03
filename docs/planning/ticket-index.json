@@ -1,4 +1,4 @@
-﻿{
+{
   "project": "TutorTime",
   "ticket_count": 34,
   "tickets": [
@@ -35,6 +35,6 @@
     {"id":"TUT-031","title":"Local tutor discovery, availability, and 14-day slot generation","epic":"EP-04","dependencies":"TUT-029","status":"Draft","path":"tickets/TUT-031.md"},
     {"id":"TUT-032","title":"Local booking, overlap protection, cancellation, and rescheduling","epic":"EP-05","dependencies":"TUT-029, TUT-031","status":"Completed","path":"tickets/TUT-032.md"},
     {"id":"TUT-033","title":"Unit and widget testing","epic":"EP-08","dependencies":"TUT-021 through TUT-032","status":"Draft","path":"tickets/TUT-033.md"},
-    {"id":"TUT-034","title":"Local integration and edge-case testing","epic":"EP-08","dependencies":"TUT-033","status":"Draft","path":"tickets/TUT-034.md"}
+    {"id":"TUT-034","title":"Local integration and edge-case testing","epic":"EP-08","dependencies":"TUT-033","status":"Completed","path":"tickets/TUT-034.md"}
   ]
 }

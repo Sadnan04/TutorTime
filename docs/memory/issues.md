@@ -9,6 +9,15 @@
 -   Confirm required submission/demo/report deliverables.
 -   Validate the precise transaction/query implementation against
     Firebase Emulator Suite before relying on it.
+-   Local prototype limitations verified in TUT-034: in-memory persistence
+    is non-persistent across restarts, and `BookingService` request
+    serialization protects single-instance calls only (no multi-device or
+    distributed concurrency guarantees until Phase 4 Cloud Functions /
+    Firestore transactions).
+-   `MyBookingsScreen`, `BookingDetailsScreen`, and `TutorScheduleScreen`
+    retain optional `BookingRepository?` fallbacks solely to keep isolated
+    TUT-028 widget tests working without `BookingScope`; remove those
+    fallbacks if/when TUT-028 tests are migrated to `BookingScope`.
 
 ## Resolved review findings
 

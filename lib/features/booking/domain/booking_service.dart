@@ -1,4 +1,4 @@
-﻿import '../../../core/domain/booking.dart';
+import '../../../core/domain/booking.dart';
 import '../../../core/domain/booking_event.dart';
 import '../../../core/domain/booking_event_type.dart';
 import '../../../core/domain/booking_status.dart';
@@ -14,6 +14,7 @@ class BookingService {
     required AvailabilityRepository availabilityRepository,
     required TutorRepository tutorRepository,
     required Map<String, String> tutorNames,
+    this._tutorNameResolver,
     SlotGenerationService? slotGenerationService,
     DateTime Function()? clock,
   }) : _bookings = bookingRepository,
@@ -27,6 +28,7 @@ class BookingService {
   final AvailabilityRepository _availability;
   final TutorRepository _tutors;
   final Map<String, String> _tutorNames;
+  final String? Function(String tutorId)? _tutorNameResolver;
   final SlotGenerationService _slots;
   final DateTime Function() _clock;
 
@@ -35,7 +37,10 @@ class BookingService {
 
   Future<T> _serialized<T>(Future<T> Function() action) {
     final result = _queue.then((_) => action());
-    _queue = result.then<void>((_) {}, onError: (Object error, StackTrace stackTrace) {});
+    _queue = result.then<void>(
+      (_) {},
+      onError: (Object error, StackTrace stackTrace) {},
+    );
     return result;
   }
 
@@ -141,6 +146,7 @@ class BookingService {
     required String studentId,
     required String tutorId,
     required DateTime startAt,
+    String? note,
   }) {
     return _serialized(() async {
       if (studentId.trim().isEmpty) {
@@ -164,11 +170,13 @@ class BookingService {
         throw StateError('This tutor slot has already been booked.');
       }
 
-      final tutorName = _tutorNames[tutorId];
+      final tutorName =
+          _tutorNameResolver?.call(tutorId) ?? _tutorNames[tutorId];
       if (tutorName == null || tutorName.trim().isEmpty) {
         throw StateError('Tutor name is unavailable.');
       }
 
+      final trimmedNote = note?.trim();
       final booking = Booking(
         id: id,
         studentId: studentId,
@@ -181,6 +189,7 @@ class BookingService {
         hourlyRateSnapshot: profile.hourlyRate,
         currencySnapshot: profile.currency,
         status: BookingStatus.upcoming,
+        note: trimmedNote == null || trimmedNote.isEmpty ? null : trimmedNote,
       );
 
       await _bookings.saveChanges(
@@ -322,6 +331,7 @@ class BookingService {
         hourlyRateSnapshot: original.hourlyRateSnapshot,
         currencySnapshot: original.currencySnapshot,
         status: BookingStatus.upcoming,
+        note: original.note,
       );
 
       await _bookings.saveChanges(

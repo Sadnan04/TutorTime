@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 
 import 'core/data/repositories/in_memory_auth_repository.dart';
 import 'core/data/repositories/in_memory_availability_repository.dart';
@@ -22,9 +22,10 @@ import 'features/navigation/presentation/screens/role_selection_screen.dart';
 import 'features/tutor_discovery/data/tutor_discovery_service.dart';
 import 'features/tutor_discovery/tutor_discovery_provider.dart';
 
-Future<void> main() async {
-  WidgetsFlutterBinding.ensureInitialized();
-
+Future<TutorTimeApp> buildLocalTutorTimeApp({
+  bool seedInitialUsers = true,
+  DateTime Function()? clock,
+}) async {
   final tutorRepository = InMemoryTutorRepository();
   final studentRepository = InMemoryStudentRepository();
   final availabilityRepository = InMemoryAvailabilityRepository(
@@ -34,6 +35,9 @@ Future<void> main() async {
   final bookingRepository = InMemoryBookingRepository(
     initialBookings: SeedData.bookings,
     initialEvents: SeedData.bookingEvents,
+  );
+  final authRepository = InMemoryAuthRepository(
+    initialUsers: seedInitialUsers ? SeedData.users : const [],
   );
 
   for (final profile in SeedData.tutorProfiles) {
@@ -45,7 +49,7 @@ Future<void> main() async {
   }
 
   final authProvider = AuthProvider(
-    authRepository: InMemoryAuthRepository(),
+    authRepository: authRepository,
     studentRepository: studentRepository,
     tutorRepository: tutorRepository,
   );
@@ -54,6 +58,7 @@ Future<void> main() async {
     TutorDiscoveryService(
       tutorRepository: tutorRepository,
       users: SeedData.users,
+      usersProvider: () => authRepository.users,
     ),
   );
 
@@ -64,7 +69,10 @@ Future<void> main() async {
     availabilityRepository: availabilityRepository,
     tutorRepository: tutorRepository,
     slotGenerationService: slotGenerationService,
+    bookingRepository: bookingRepository,
   );
+
+  final seedNamesById = {for (final user in SeedData.users) user.id: user.name};
 
   final bookingService = BookingService(
     bookingRepository: bookingRepository,
@@ -74,23 +82,33 @@ Future<void> main() async {
       for (final user in SeedData.users)
         if (user.role.name == 'tutor') user.id: user.name,
     },
+    tutorNameResolver: (tutorId) =>
+        authRepository.findUserById(tutorId)?.name ?? seedNamesById[tutorId],
     slotGenerationService: slotGenerationService,
+    clock: clock,
   );
 
   final bookingProvider = BookingProvider(
     bookingService: bookingService,
     bookingRepository: bookingRepository,
+    userNameResolver: (userId) =>
+        authRepository.findUserById(userId)?.name ??
+        seedNamesById[userId] ??
+        'Unknown user',
   );
 
-  runApp(
-    TutorTimeApp(
-      authProvider: authProvider,
-      tutorDiscoveryProvider: tutorDiscoveryProvider,
-      availabilityProvider: availabilityProvider,
-      slotProvider: slotProvider,
-      bookingProvider: bookingProvider,
-    ),
+  return TutorTimeApp(
+    authProvider: authProvider,
+    tutorDiscoveryProvider: tutorDiscoveryProvider,
+    availabilityProvider: availabilityProvider,
+    slotProvider: slotProvider,
+    bookingProvider: bookingProvider,
   );
+}
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(await buildLocalTutorTimeApp());
 }
 
 class TutorTimeApp extends StatelessWidget {

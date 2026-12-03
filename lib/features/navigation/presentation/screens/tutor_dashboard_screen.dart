@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../../../../core/data/repositories/in_memory_booking_repository.dart';
-import '../../../../core/data/seed_data.dart';
 import '../../../availability/presentation/screens/availability_screen.dart';
 import '../../../booking_management/presentation/screens/tutor_schedule_screen.dart';
 import '../../../profile/presentation/screens/tutor_profile_screen.dart';
@@ -13,15 +11,10 @@ class TutorDashboardScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final repository = InMemoryBookingRepository(
-      initialBookings: SeedData.bookings,
-      initialEvents: SeedData.bookingEvents,
-    );
-
     return DashboardShell(
       title: 'Tutor Dashboard',
-      destinations: [
-        const DashboardDestination(
+      destinations: const [
+        DashboardDestination(
           label: 'Home',
           icon: Icons.home_outlined,
           selectedIcon: Icons.home_rounded,
@@ -37,18 +30,15 @@ class TutorDashboardScreen extends StatelessWidget {
           label: 'Schedule',
           icon: Icons.calendar_today_outlined,
           selectedIcon: Icons.calendar_today_rounded,
-          page: TutorScheduleScreen(
-            repository: repository,
-            tutorId: 'tutor-001',
-          ),
+          page: TutorScheduleScreen(),
         ),
-        const DashboardDestination(
+        DashboardDestination(
           label: 'Availability',
           icon: Icons.schedule_outlined,
           selectedIcon: Icons.schedule_rounded,
           page: AvailabilityScreen(),
         ),
-        const DashboardDestination(
+        DashboardDestination(
           label: 'Profile',
           icon: Icons.person_outline_rounded,
           selectedIcon: Icons.person_rounded,

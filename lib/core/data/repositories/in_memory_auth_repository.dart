@@ -3,9 +3,33 @@ import '../../domain/repositories/auth_repository.dart';
 import '../../domain/user_role.dart';
 
 class InMemoryAuthRepository implements AuthRepository {
+  InMemoryAuthRepository({
+    Iterable<AppUser> initialUsers = const [],
+    String defaultPassword = 'password123',
+  }) {
+    for (final user in initialUsers) {
+      _users[user.email.trim().toLowerCase()] = _LocalCredential(
+        user: user,
+        password: defaultPassword,
+      );
+    }
+  }
+
   final Map<String, _LocalCredential> _users = {};
   AppUser? _currentUser;
   int _nextUserId = 1;
+
+  List<AppUser> get users =>
+      List.unmodifiable(_users.values.map((credential) => credential.user));
+
+  AppUser? findUserById(String userId) {
+    for (final credential in _users.values) {
+      if (credential.user.id == userId) {
+        return credential.user;
+      }
+    }
+    return null;
+  }
 
   @override
   Future<AppUser?> getCurrentUser() async {

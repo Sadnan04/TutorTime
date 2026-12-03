@@ -1,30 +1,82 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/domain/booking.dart';
+import '../../../../core/domain/booking_event.dart';
 import '../../../../core/domain/booking_status.dart';
 import '../../../../core/domain/repositories/booking_repository.dart';
+import '../../../../core/providers/booking_provider.dart';
+import '../../../../core/providers/booking_scope.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../widgets/booking_status_chip.dart';
 import '../widgets/cancellation_reason_dialog.dart';
 
-class BookingDetailsScreen extends StatelessWidget {
+class BookingDetailsScreen extends StatefulWidget {
   const BookingDetailsScreen({
     super.key,
     required this.booking,
-    required this.repository,
+    this.repository,
   });
 
   final Booking booking;
-  final BookingRepository repository;
+  final BookingRepository? repository;
+
+  @override
+  State<BookingDetailsScreen> createState() => _BookingDetailsScreenState();
+}
+
+class _BookingDetailsScreenState extends State<BookingDetailsScreen> {
+  late Booking _booking;
+  late Future<List<BookingEvent>> _eventsFuture;
+  BookingProvider? _bookingProvider;
+  bool _initialized = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _booking = widget.booking;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final provider = BookingScope.maybeOf(context);
+    if (!_initialized || !identical(provider, _bookingProvider)) {
+      _bookingProvider = provider;
+      _initialized = true;
+      _loadEvents();
+    }
+  }
+
+  void _loadEvents() {
+    final provider = _bookingProvider;
+    if (provider != null) {
+      _eventsFuture = provider.getBookingEvents(_booking.id);
+    } else if (widget.repository != null) {
+      _eventsFuture = widget.repository!.getBookingEvents(_booking.id);
+    } else {
+      _eventsFuture = Future.value(const <BookingEvent>[]);
+    }
+  }
 
   String _formatDate(BuildContext context, DateTime date) {
     return MaterialLocalizations.of(context).formatMediumDate(date.toLocal());
   }
 
   String _formatTime(BuildContext context, DateTime date) {
-    return MaterialLocalizations.of(context).formatTimeOfDay(
-      TimeOfDay.fromDateTime(date.toLocal()),
-    );
+    return MaterialLocalizations.of(context)
+        .formatTimeOfDay(TimeOfDay.fromDateTime(date.toLocal()));
+  }
+
+  void _showSnackBar(String message, {bool isError = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: isError ? Theme.of(context).colorScheme.error : null,
+        ),
+      );
   }
 
   Future<void> _showCancellationDialog(BuildContext context) async {
@@ -39,13 +91,18 @@ class BookingDetailsScreen extends StatelessWidget {
 
     if (reason == null || !context.mounted) return;
 
+    final provider = BookingScope.maybeOf(context);
+    final isPrototypeOnly = provider == null;
+
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Confirm cancellation'),
         content: Text(
-          'Cancellation reason: $reason\n\n'
-          'This is a prototype. No booking changes will be saved.',
+          isPrototypeOnly
+              ? 'Cancellation reason: $reason\n\n'
+                    'This is a prototype. No booking changes will be saved.'
+              : 'Cancellation reason: $reason',
         ),
         actions: [
           TextButton(
@@ -60,20 +117,40 @@ class BookingDetailsScreen extends StatelessWidget {
       ),
     );
 
-    if (confirmed == true && context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Prototype only: cancellation was not saved.',
-          ),
-        ),
+    if (confirmed != true || !mounted) return;
+
+    if (provider == null) {
+      _showSnackBar('Prototype only: cancellation was not saved.');
+      return;
+    }
+
+    try {
+      await provider.cancelByStudent(
+        bookingId: _booking.id,
+        studentId: _booking.studentId,
+        reason: reason,
+      );
+      final updated = await provider.getBookingById(_booking.id);
+      if (!mounted) return;
+      setState(() {
+        _booking =
+            updated ?? _booking.copyWith(status: BookingStatus.cancelled);
+        _loadEvents();
+      });
+      _showSnackBar('Booking cancelled.');
+    } catch (error) {
+      _showSnackBar(
+        provider.errorMessage ??
+            error.toString().replaceFirst('Bad state: ', ''),
+        isError: true,
       );
     }
   }
+
   Future<void> _showRescheduleDialog(BuildContext context) async {
     final selectedDate = await showDatePicker(
       context: context,
-      initialDate: booking.startAt.toLocal().add(const Duration(days: 1)),
+      initialDate: _booking.startAt.toLocal().add(const Duration(days: 1)),
       firstDate: DateTime.now(),
       lastDate: DateTime.now().add(const Duration(days: 90)),
     );
@@ -82,19 +159,25 @@ class BookingDetailsScreen extends StatelessWidget {
 
     final selectedTime = await showTimePicker(
       context: context,
-      initialTime: TimeOfDay.fromDateTime(booking.startAt.toLocal()),
+      initialTime: TimeOfDay.fromDateTime(_booking.startAt.toLocal()),
     );
 
     if (selectedTime == null || !context.mounted) return;
+
+    final provider = BookingScope.maybeOf(context);
+    final isPrototypeOnly = provider == null;
 
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Confirm rescheduling'),
         content: Text(
-          'Proposed date: ${_formatDate(context, selectedDate)}\n'
-          'Proposed time: ${selectedTime.format(context)}\n\n'
-          'This is a prototype. No booking changes will be saved.',
+          isPrototypeOnly
+              ? 'Proposed date: ${_formatDate(context, selectedDate)}\n'
+                    'Proposed time: ${selectedTime.format(context)}\n\n'
+                    'This is a prototype. No booking changes will be saved.'
+              : 'Proposed date: ${_formatDate(context, selectedDate)}\n'
+                    'Proposed time: ${selectedTime.format(context)}',
         ),
         actions: [
           TextButton(
@@ -109,13 +192,40 @@ class BookingDetailsScreen extends StatelessWidget {
       ),
     );
 
-    if (confirmed == true && context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Prototype only: rescheduling was not saved.',
-          ),
-        ),
+    if (confirmed != true || !mounted) return;
+
+    if (provider == null) {
+      _showSnackBar('Prototype only: rescheduling was not saved.');
+      return;
+    }
+
+    final replacementStart = DateTime(
+      selectedDate.year,
+      selectedDate.month,
+      selectedDate.day,
+      selectedTime.hour,
+      selectedTime.minute,
+    );
+
+    try {
+      final replacement = await provider.reschedule(
+        bookingId: _booking.id,
+        studentId: _booking.studentId,
+        replacementStartAt: replacementStart,
+      );
+      if (!mounted) return;
+      if (replacement != null) {
+        setState(() {
+          _booking = replacement;
+          _loadEvents();
+        });
+      }
+      _showSnackBar('Booking rescheduled.');
+    } catch (error) {
+      _showSnackBar(
+        provider.errorMessage ??
+            error.toString().replaceFirst('Bad state: ', ''),
+        isError: true,
       );
     }
   }
@@ -123,12 +233,11 @@ class BookingDetailsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final canManage = booking.status == BookingStatus.upcoming;
+    final provider = BookingScope.maybeOf(context);
+    final canManage = _booking.status == BookingStatus.upcoming;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Booking Details'),
-      ),
+      appBar: AppBar(title: const Text('Booking Details')),
       body: ListView(
         padding: const EdgeInsets.all(AppSpacing.md),
         children: [
@@ -142,30 +251,29 @@ class BookingDetailsScreen extends StatelessWidget {
                     children: [
                       Expanded(
                         child: Text(
-                          booking.subject,
+                          _booking.subject,
                           style: theme.textTheme.titleLarge,
                         ),
                       ),
-                      BookingStatusChip(status: booking.status),
+                      BookingStatusChip(status: _booking.status),
                     ],
                   ),
                   const SizedBox(height: AppSpacing.md),
-                  _detailRow('Tutor', booking.tutorNameSnapshot),
-                  _detailRow('Date', _formatDate(context, booking.startAt)),
+                  _detailRow('Tutor', _booking.tutorNameSnapshot),
+                  _detailRow('Date', _formatDate(context, _booking.startAt)),
                   _detailRow(
                     'Time',
-                    '${_formatTime(context, booking.startAt)} - '
-                        '${_formatTime(context, booking.endAt)}',
+                    '${_formatTime(context, _booking.startAt)} - '
+                        '${_formatTime(context, _booking.endAt)}',
                   ),
-                  _detailRow(
-                    'Duration',
-                    '${booking.sessionMinutes} minutes',
-                  ),
+                  _detailRow('Duration', '${_booking.sessionMinutes} minutes'),
                   _detailRow(
                     'Hourly rate',
-                    '${booking.currencySnapshot} '
-                        '${booking.hourlyRateSnapshot}',
+                    '${_booking.currencySnapshot} '
+                        '${_booking.hourlyRateSnapshot}',
                   ),
+                  if (_booking.note != null && _booking.note!.isNotEmpty)
+                    _detailRow('Session note', _booking.note!),
                 ],
               ),
             ),
@@ -173,8 +281,8 @@ class BookingDetailsScreen extends StatelessWidget {
           const SizedBox(height: AppSpacing.lg),
           Text('Booking History', style: theme.textTheme.titleMedium),
           const SizedBox(height: AppSpacing.sm),
-          FutureBuilder(
-            future: repository.getBookingEvents(booking.id),
+          FutureBuilder<List<BookingEvent>>(
+            future: _eventsFuture,
             builder: (context, snapshot) {
               if (snapshot.connectionState == ConnectionState.waiting) {
                 return const Center(
@@ -198,11 +306,10 @@ class BookingDetailsScreen extends StatelessWidget {
               return Card(
                 child: Column(
                   children: events.map((event) {
-                    final eventName = event.eventType.name
-                        .replaceAllMapped(
-                          RegExp(r'([A-Z])'),
-                          (match) => ' ${match.group(1)}',
-                        );
+                    final eventName = event.eventType.name.replaceAllMapped(
+                      RegExp(r'([A-Z])'),
+                      (match) => ' ${match.group(1)}',
+                    );
 
                     return ListTile(
                       leading: const Icon(Icons.history),
@@ -226,25 +333,31 @@ class BookingDetailsScreen extends StatelessWidget {
             Text('Manage Booking', style: theme.textTheme.titleMedium),
             const SizedBox(height: AppSpacing.sm),
             OutlinedButton.icon(
-              onPressed: () => _showRescheduleDialog(context),
+              onPressed: provider?.isLoading == true
+                  ? null
+                  : () => _showRescheduleDialog(context),
               icon: const Icon(Icons.calendar_month_outlined),
               label: const Text('Reschedule session'),
             ),
             const SizedBox(height: AppSpacing.sm),
             OutlinedButton.icon(
-              onPressed: () => _showCancellationDialog(context),
+              onPressed: provider?.isLoading == true
+                  ? null
+                  : () => _showCancellationDialog(context),
               icon: const Icon(Icons.cancel_outlined),
               label: const Text('Request cancellation'),
               style: OutlinedButton.styleFrom(
                 foregroundColor: theme.colorScheme.error,
               ),
             ),
-            const SizedBox(height: AppSpacing.sm),
-            Text(
-              'Prototype actions only. Changes are not saved.',
-              style: theme.textTheme.bodySmall,
-              textAlign: TextAlign.center,
-            ),
+            if (provider == null) ...[
+              const SizedBox(height: AppSpacing.sm),
+              Text(
+                'Prototype actions only. Changes are not saved.',
+                style: theme.textTheme.bodySmall,
+                textAlign: TextAlign.center,
+              ),
+            ],
           ],
         ],
       ),
@@ -270,5 +383,3 @@ class BookingDetailsScreen extends StatelessWidget {
     );
   }
 }
-
-

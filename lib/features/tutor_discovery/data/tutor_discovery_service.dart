@@ -6,12 +6,13 @@ import '../domain/tutor_discovery_item.dart';
 class TutorDiscoveryService {
   TutorDiscoveryService({
     required this._tutorRepository,
-    required List<AppUser> users,
-  }) :
-       _users = List.unmodifiable(users);
+    List<AppUser> users = const [],
+    this._usersProvider,
+  }) : _users = List.unmodifiable(users);
 
   final TutorRepository _tutorRepository;
   final List<AppUser> _users;
+  final List<AppUser> Function()? _usersProvider;
 
   Future<List<TutorDiscoveryItem>> getTutors({
     String searchQuery = '',
@@ -21,8 +22,9 @@ class TutorDiscoveryService {
     final normalizedQuery = searchQuery.trim().toLowerCase();
     final normalizedSubject = subject?.trim().toLowerCase();
 
+    final effectiveUsers = _usersProvider?.call() ?? _users;
     final usersById = {
-      for (final user in _users)
+      for (final user in effectiveUsers)
         if (user.role == UserRole.tutor) user.id: user,
     };
 
@@ -39,13 +41,15 @@ class TutorDiscoveryService {
         profile: profile,
       );
 
-      final matchesQuery = normalizedQuery.isEmpty ||
+      final matchesQuery =
+          normalizedQuery.isEmpty ||
           item.name.toLowerCase().contains(normalizedQuery) ||
           item.subjects.any(
             (value) => value.toLowerCase().contains(normalizedQuery),
           );
 
-      final matchesSubject = normalizedSubject == null ||
+      final matchesSubject =
+          normalizedSubject == null ||
           normalizedSubject.isEmpty ||
           item.subjects.any(
             (value) => value.toLowerCase() == normalizedSubject,
@@ -65,9 +69,9 @@ class TutorDiscoveryService {
 
     for (final profile in profiles) {
       subjects.addAll(
-        profile.subjects.map((subject) => subject.trim()).where(
-          (subject) => subject.isNotEmpty,
-        ),
+        profile.subjects
+            .map((subject) => subject.trim())
+            .where((subject) => subject.isNotEmpty),
       );
     }
 

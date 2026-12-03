@@ -1,4 +1,4 @@
-﻿# TutorTime Progress
+# TutorTime Progress
 
 ## Current state
 
@@ -87,8 +87,19 @@
 - Full project verification: `flutter test` passed with all 342 tests; `flutter analyze` reported no issues.
 - Prototype limitations documented: in-memory data and same-service-instance serialization only; no distributed or multi-device booking guarantees.
 - docs/planning/task-map.md and docs/planning/ticket-index.json updated to Completed.
+
+## TUT-034 completion
+
+- Local end-to-end integration tests (`test/integration/local_workflows_integration_test.dart`) and booking/availability edge-case tests (`test/integration/booking_availability_edge_cases_test.dart`) implemented on branch `feature/TUT-034-local-integration-edge-case-testing`.
+- Fixed local integration gaps discovered during E2E testing:
+  - Connected `StudentDashboardScreen`, `TutorDashboardScreen`, `MyBookingsScreen`, `BookingDetailsScreen`, and `TutorScheduleScreen` to shared `BookingScope` / `AuthScope` instead of isolated repository instances or prototype-only snackbar stubs.
+  - Added optional student `note` persistence on `Booking` / `BookingMapper` / `BookingService` / `BookingProvider` / `BookingReviewScreen`.
+  - Wired `InMemoryAuthRepository`, `TutorDiscoveryService`, `BookingService`, and `BookingProvider.resolveUserName` for newly registered tutors/students with `'Unknown user'` fallback.
+  - Added booked-slot exclusion to `SlotProvider`, contiguous midnight-crossing (`23:30–00:30`) slot generation + canonical UTC `DateTime` output in `SlotGenerationService`, and scrollable overflow safety in `AppEmptyState`.
+- Verified `dart format --output=none --set-exit-if-changed` on all 18 modified/new files, `flutter analyze --no-pub` (0 issues), `flutter test --no-pub` (all 355 tests passed), and zero Firebase references in `lib/` or `pubspec.yaml`.
+- Updated `tickets/TUT-034.md`, `docs/planning/task-map.md`, `docs/planning/ticket-index.json`, and `docs/memory/issues.md`.
+
 ## Next action
 
-- Review TUT-033 (Unit and widget testing), currently Draft, and confirm its scope against the completed local business logic.
-- Continue using a separate feature branch and reviewed pull request for each implementation ticket.
-- Keep Firebase integration deferred until the UI, local business logic, and local testing phases are complete.
+- Open and review the PR for `feature/TUT-034-local-integration-edge-case-testing` (also optionally reconcile `TUT-033` ticket/index status from `Draft` to `Completed` since PR #25 already merged it).
+- Begin Phase 4 Firebase integration (`TUT-002`: Create Firebase project and platform apps) once TUT-034 PR is merged.
