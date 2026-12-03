@@ -1,4 +1,4 @@
-﻿import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_test/flutter_test.dart';
 import 'package:tutortime/core/data/repositories/in_memory_availability_repository.dart';
 import 'package:tutortime/core/data/repositories/in_memory_booking_repository.dart';
 import 'package:tutortime/core/data/repositories/in_memory_tutor_repository.dart';
@@ -110,18 +110,101 @@ void main() {
         currencySnapshot: 'BDT',
         status: BookingStatus.upcoming,
       );
-      await bookingRepository.saveChanges(
-        bookings: [booking],
-        events: [],
+      await bookingRepository.saveChanges(bookings: [booking], events: []);
+
+      expect(await provider.getBookingsForStudent('student-1'), [booking]);
+      expect(await provider.getBookingById('booking-1'), booking);
+    });
+
+    test('watches student bookings live, partitions UTC instants, paginates, and clears on reset', () async {
+      await providerTestSetup;
+
+      final upcomingEarlier = Booking(
+        id: 'b-upcoming-early',
+        studentId: 'student-1',
+        tutorId: 'tutor-1',
+        subject: 'Math',
+        startAt: DateTime.utc(2026, 12, 2, 4),
+        endAt: DateTime.utc(2026, 12, 2, 5),
+        sessionMinutes: 60,
+        tutorNameSnapshot: 'Tutor One',
+        hourlyRateSnapshot: 800,
+        currencySnapshot: 'BDT',
+        status: BookingStatus.upcoming,
+      );
+      final endedUpcoming = Booking(
+        id: 'b-ended-upcoming',
+        studentId: 'student-1',
+        tutorId: 'tutor-1',
+        subject: 'Physics',
+        startAt: DateTime.utc(2026, 12, 1, 22),
+        endAt: DateTime.utc(2026, 12, 1, 23),
+        sessionMinutes: 60,
+        tutorNameSnapshot: 'Tutor One',
+        hourlyRateSnapshot: 800,
+        currencySnapshot: 'BDT',
+        status: BookingStatus.upcoming,
+      );
+      final cancelledFuture = Booking(
+        id: 'b-cancelled',
+        studentId: 'student-1',
+        tutorId: 'tutor-1',
+        subject: 'Chemistry',
+        startAt: DateTime.utc(2026, 12, 5, 4),
+        endAt: DateTime.utc(2026, 12, 5, 5),
+        sessionMinutes: 60,
+        tutorNameSnapshot: 'Tutor One',
+        hourlyRateSnapshot: 800,
+        currencySnapshot: 'BDT',
+        status: BookingStatus.cancelled,
+      );
+      final otherStudentBooking = Booking(
+        id: 'b-other',
+        studentId: 'student-2',
+        tutorId: 'tutor-1',
+        subject: 'English',
+        startAt: DateTime.utc(2026, 12, 3, 4),
+        endAt: DateTime.utc(2026, 12, 3, 5),
+        sessionMinutes: 60,
+        tutorNameSnapshot: 'Tutor One',
+        hourlyRateSnapshot: 800,
+        currencySnapshot: 'BDT',
+        status: BookingStatus.upcoming,
       );
 
-      expect(
-        await provider.getBookingsForStudent('student-1'),
-        [booking],
+      await bookingRepository.saveChanges(
+        bookings: [
+          upcomingEarlier,
+          endedUpcoming,
+          cancelledFuture,
+          otherStudentBooking,
+        ],
+        events: const [],
       );
-      expect(await provider.getBookingById('booking-1'), booking);
+
+      provider.watchStudentBookings('student-1');
+      await Future<void>.delayed(Duration.zero);
+
+      expect(
+        provider.studentBookings.map((b) => b.id),
+        containsAll(['b-upcoming-early', 'b-ended-upcoming', 'b-cancelled']),
+      );
+      expect(provider.studentBookings.any((b) => b.id == 'b-other'), isFalse);
+
+      final partitioned = BookingProvider.partitionStudentBookings(
+        provider.studentBookings,
+        now: DateTime.utc(2026, 12, 2, 0),
+      );
+      expect(partitioned.upcoming.map((b) => b.id), ['b-upcoming-early']);
+      expect(partitioned.past.map((b) => b.id), [
+        'b-cancelled',
+        'b-ended-upcoming',
+      ]);
+
+      provider.reset();
+      expect(provider.studentBookings, isEmpty);
+      expect(provider.isStudentBookingsLoading, isFalse);
+      expect(provider.studentBookingLimit, BookingProvider.defaultPageSize);
     });
   });
 }
-
-

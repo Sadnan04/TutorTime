@@ -1,5 +1,7 @@
 // ignore_for_file: subtype_of_sealed_class
 
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -107,8 +109,15 @@ class _FakeFirebaseAuth extends Fake implements FirebaseAuth {
 
 class _InMemoryFirestore extends Fake implements FirebaseFirestore {
   final Map<String, Map<String, Map<String, dynamic>>> collections = {};
+  final StreamController<void> _changes = StreamController<void>.broadcast();
   FirebaseException? nextError;
   int _autoId = 1;
+
+  void notifyChanges() {
+    if (!_changes.isClosed) {
+      _changes.add(null);
+    }
+  }
 
   Map<String, Map<String, dynamic>> collectionData(String path) {
     return collections.putIfAbsent(path, () => {});
@@ -177,6 +186,7 @@ class _FakeCollectionReference extends Fake
     return _FakeQuery(
       _store,
       _path,
+      orderByField: field is String ? field : null,
       orderByDocumentId: field == FieldPath.documentId,
       descending: descending,
     );
@@ -191,6 +201,14 @@ class _FakeCollectionReference extends Fake
   Future<QuerySnapshot<Map<String, dynamic>>> get([GetOptions? options]) {
     return _FakeQuery(_store, _path).get(options);
   }
+
+  @override
+  Stream<QuerySnapshot<Map<String, dynamic>>> snapshots({
+    bool includeMetadataChanges = false,
+    ListenSource source = ListenSource.defaultSource,
+  }) {
+    return _FakeQuery(_store, _path).snapshots();
+  }
 }
 
 class _FakeQuery extends Fake implements Query<Map<String, dynamic>> {
@@ -200,6 +218,7 @@ class _FakeQuery extends Fake implements Query<Map<String, dynamic>> {
     this.equalsField,
     this.equalsValue,
     this.limitCount,
+    this.orderByField,
     this.orderByDocumentId = false,
     this.descending = false,
     this.startAfterDocId,
@@ -210,6 +229,7 @@ class _FakeQuery extends Fake implements Query<Map<String, dynamic>> {
   final String? equalsField;
   final Object? equalsValue;
   final int? limitCount;
+  final String? orderByField;
   final bool orderByDocumentId;
   final bool descending;
   final String? startAfterDocId;
@@ -222,6 +242,7 @@ class _FakeQuery extends Fake implements Query<Map<String, dynamic>> {
       equalsField: equalsField,
       equalsValue: equalsValue,
       limitCount: limitCount,
+      orderByField: field is String ? field : null,
       orderByDocumentId: field == FieldPath.documentId,
       descending: descending,
       startAfterDocId: startAfterDocId,
@@ -237,6 +258,7 @@ class _FakeQuery extends Fake implements Query<Map<String, dynamic>> {
       equalsField: equalsField,
       equalsValue: equalsValue,
       limitCount: limitCount,
+      orderByField: orderByField,
       orderByDocumentId: orderByDocumentId,
       descending: descending,
       startAfterDocId: cursor,
@@ -251,6 +273,7 @@ class _FakeQuery extends Fake implements Query<Map<String, dynamic>> {
       equalsField: equalsField,
       equalsValue: equalsValue,
       limitCount: limit,
+      orderByField: orderByField,
       orderByDocumentId: orderByDocumentId,
       descending: descending,
       startAfterDocId: startAfterDocId,
@@ -260,12 +283,60 @@ class _FakeQuery extends Fake implements Query<Map<String, dynamic>> {
   @override
   Future<QuerySnapshot<Map<String, dynamic>>> get([GetOptions? options]) async {
     _store.throwIfConfigured();
+    return _evaluateSnapshot();
+  }
+
+  @override
+  Stream<QuerySnapshot<Map<String, dynamic>>> snapshots({
+    bool includeMetadataChanges = false,
+    ListenSource source = ListenSource.defaultSource,
+  }) {
+    late final StreamController<QuerySnapshot<Map<String, dynamic>>> controller;
+    StreamSubscription<void>? changeSub;
+
+    void emitCurrent() {
+      if (controller.isClosed) return;
+      try {
+        _store.throwIfConfigured();
+        controller.add(_evaluateSnapshot());
+      } catch (error, stackTrace) {
+        controller.addError(error, stackTrace);
+      }
+    }
+
+    controller = StreamController<QuerySnapshot<Map<String, dynamic>>>(
+      onListen: () {
+        scheduleMicrotask(emitCurrent);
+        changeSub = _store._changes.stream.listen((_) => emitCurrent());
+      },
+      onCancel: () {
+        final sub = changeSub;
+        changeSub = null;
+        return sub?.cancel();
+      },
+    );
+    return controller.stream;
+  }
+
+  _FakeQuerySnapshot _evaluateSnapshot() {
     var entries = _store.collectionData(_path).entries.where((entry) {
       if (equalsField == null) return true;
       return entry.value[equalsField] == equalsValue;
     }).toList();
     if (orderByDocumentId) {
       entries.sort((a, b) => a.key.compareTo(b.key));
+      if (descending) {
+        entries = entries.reversed.toList();
+      }
+    } else if (orderByField != null) {
+      entries.sort((a, b) {
+        final av = a.value[orderByField!];
+        final bv = b.value[orderByField!];
+        if (av is Timestamp && bv is Timestamp) {
+          return av.compareTo(bv);
+        }
+        return '$av'.compareTo('$bv');
+      });
       if (descending) {
         entries = entries.reversed.toList();
       }
@@ -325,6 +396,7 @@ class _FakeDocumentReference extends Fake
   Future<void> set(Map<String, dynamic> data, [SetOptions? options]) async {
     _store.throwIfConfigured();
     applySet(data, options);
+    _store.notifyChanges();
   }
 
   void applySet(Map<String, dynamic> data, [SetOptions? options]) {
@@ -340,6 +412,7 @@ class _FakeDocumentReference extends Fake
   Future<void> delete() async {
     _store.throwIfConfigured();
     _store.collectionData(_collectionPath).remove(id);
+    _store.notifyChanges();
   }
 }
 
@@ -370,6 +443,7 @@ class _FakeWriteBatch extends Fake implements WriteBatch {
     for (final operation in _operations) {
       operation();
     }
+    _store.notifyChanges();
   }
 }
 
@@ -860,5 +934,70 @@ void main() {
         );
       },
     );
+
+    test('streams ordered bounded student bookings and normalizes offline stream errors', () async {
+      final otherStudentBooking = Booking(
+        id: 'booking-other',
+        studentId: 'student-2',
+        tutorId: booking1.tutorId,
+        subject: booking1.subject,
+        startAt: DateTime.utc(2027, 1, 8, 9),
+        endAt: DateTime.utc(2027, 1, 8, 10),
+        sessionMinutes: booking1.sessionMinutes,
+        tutorNameSnapshot: booking1.tutorNameSnapshot,
+        hourlyRateSnapshot: booking1.hourlyRateSnapshot,
+        currencySnapshot: booking1.currencySnapshot,
+        status: BookingStatus.upcoming,
+      );
+      final laterBooking = Booking(
+        id: 'booking-later',
+        studentId: booking1.studentId,
+        tutorId: booking1.tutorId,
+        subject: booking1.subject,
+        startAt: DateTime.utc(2027, 1, 10, 9),
+        endAt: DateTime.utc(2027, 1, 10, 10),
+        sessionMinutes: booking1.sessionMinutes,
+        tutorNameSnapshot: booking1.tutorNameSnapshot,
+        hourlyRateSnapshot: booking1.hourlyRateSnapshot,
+        currencySnapshot: booking1.currencySnapshot,
+        status: BookingStatus.upcoming,
+      );
+
+      await repository.saveChanges(
+        bookings: [booking1, otherStudentBooking],
+        events: [createdEvent],
+      );
+
+      final emitted = <List<Booking>>[];
+      final sub = repository
+          .watchBookingsForStudent('student-1', limit: 2)
+          .listen(emitted.add);
+
+      await Future<void>.delayed(Duration.zero);
+      expect(emitted, hasLength(1));
+      expect(emitted.last.map((b) => b.id), [booking1.id]);
+
+      await repository.saveChanges(bookings: [laterBooking], events: const []);
+      await Future<void>.delayed(Duration.zero);
+      expect(emitted.last.map((b) => b.id), ['booking-later', booking1.id]);
+
+      await sub.cancel();
+
+      firestore.nextError = FirebaseException(
+        plugin: 'cloud_firestore',
+        code: 'unavailable',
+        message: 'Service unavailable',
+      );
+      await expectLater(
+        repository.watchBookingsForStudent('student-1'),
+        emitsError(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('offline'),
+          ),
+        ),
+      );
+    });
   });
 }

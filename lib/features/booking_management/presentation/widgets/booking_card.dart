@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 
 import '../../../../core/domain/booking.dart';
 import '../../../../core/theme/app_spacing.dart';
@@ -23,12 +23,14 @@ class BookingCard extends StatelessWidget {
     final localStart = booking.startAt.toLocal();
     final localEnd = booking.endAt.toLocal();
     final date = MaterialLocalizations.of(context).formatMediumDate(localStart);
-    final startTime = MaterialLocalizations.of(context).formatTimeOfDay(
-      TimeOfDay.fromDateTime(localStart),
-    );
-    final endTime = MaterialLocalizations.of(context).formatTimeOfDay(
-      TimeOfDay.fromDateTime(localEnd),
-    );
+    final startTime = MaterialLocalizations.of(context)
+        .formatTimeOfDay(TimeOfDay.fromDateTime(localStart));
+    final endTime = MaterialLocalizations.of(context)
+        .formatTimeOfDay(TimeOfDay.fromDateTime(localEnd));
+
+    final tutorName = booking.tutorNameSnapshot.trim().isEmpty
+        ? 'Unknown user'
+        : booking.tutorNameSnapshot.trim();
 
     return AppCard(
       onTap: onTap,
@@ -48,10 +50,7 @@ class BookingCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: AppSpacing.xs),
-          Text(
-            '$personLabel: ${booking.tutorNameSnapshot}',
-            style: theme.textTheme.bodyMedium,
-          ),
+          Text('$personLabel: $tutorName', style: theme.textTheme.bodyMedium),
           const SizedBox(height: AppSpacing.sm),
           Row(
             children: [

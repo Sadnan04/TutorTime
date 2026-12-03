@@ -1,4 +1,6 @@
-﻿import '../../domain/booking.dart';
+import 'dart:async';
+
+import '../../domain/booking.dart';
 import '../../domain/booking_event.dart';
 import '../../domain/repositories/booking_repository.dart';
 
@@ -19,6 +21,8 @@ class InMemoryBookingRepository implements BookingRepository {
   final Map<String, Booking> _bookings = {};
   final Map<String, List<Booking>> _bookingHistory = {};
   final Map<String, BookingEvent> _events = {};
+  final StreamController<void> _changesController =
+      StreamController<void>.broadcast();
 
   @override
   Future<Booking?> getBookingById(String bookingId) async {
@@ -29,17 +33,39 @@ class InMemoryBookingRepository implements BookingRepository {
   Future<List<Booking>> getBookingHistory(String bookingId) async {
     final history = _bookingHistory[bookingId] ?? const <Booking>[];
     final current = _bookings[bookingId];
-    return List.unmodifiable([
-      ...history,
-      ?current,
-    ]);
+    return List.unmodifiable([...history, ?current]);
   }
 
   @override
   Future<List<Booking>> getBookingsForStudent(String studentId) async {
-    return List.unmodifiable(
-      _bookings.values.where((booking) => booking.studentId == studentId),
-    );
+    return _studentBookingsSnapshot(studentId);
+  }
+
+  @override
+  Stream<List<Booking>> watchBookingsForStudent(
+    String studentId, {
+    int limit = 30,
+  }) async* {
+    yield _studentBookingsSnapshot(studentId, limit: limit);
+    await for (final _ in _changesController.stream) {
+      yield _studentBookingsSnapshot(studentId, limit: limit);
+    }
+  }
+
+  List<Booking> _studentBookingsSnapshot(String studentId, {int? limit}) {
+    final trimmedId = studentId.trim();
+    if (trimmedId.isEmpty) {
+      return const <Booking>[];
+    }
+    final filtered =
+        _bookings.values
+            .where((booking) => booking.studentId == trimmedId)
+            .toList()
+          ..sort((a, b) => b.startAt.toUtc().compareTo(a.startAt.toUtc()));
+    if (limit != null && limit > 0 && filtered.length > limit) {
+      return List.unmodifiable(filtered.take(limit));
+    }
+    return List.unmodifiable(filtered);
   }
 
   @override
@@ -84,6 +110,10 @@ class InMemoryBookingRepository implements BookingRepository {
 
     for (final event in events) {
       _events[event.id] = event;
+    }
+
+    if (!_changesController.isClosed) {
+      _changesController.add(null);
     }
   }
 }

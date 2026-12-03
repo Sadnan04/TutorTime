@@ -144,4 +144,10 @@
   - Enforced server-side overlap rejection across tutors (`'You already have an overlapping session.'`) and the 3 future upcoming active bookings limit (`'You can have at most three upcoming bookings.'`), ignoring cancelled/completed/past bookings and permitting exact adjacent back-to-back boundaries.
   - Verified Cloud Function lint, build, and 16 Node unit tests (`npm run lint && npm run build && npm test`), `dart format`, `flutter analyze --no-pub` (0 issues), and `flutter test` (425 tests passed).
   - Remaining before closing `TUT-012`: live Cloud Functions / emulator smoke test and PR review/merge.
+- `TUT-013` (Implement upcoming and past student bookings) implemented on `feature/TUT-013-student-bookings`:
+  - Added `watchBookingsForStudent` stream support and descending `startAt` ordering/bounding on `BookingRepository`, `FirebaseBookingRepository` (with offline `FirebaseException` normalization), and `InMemoryBookingRepository`.
+  - Updated `BookingProvider` to own and cancel/dispose the live `snapshots()` student booking subscription (`reset()` + `dispose()`), partition Upcoming vs Past by UTC instant + status (`BookingProvider.partitionStudentBookings`), and support 30-item pagination (`loadMoreStudentBookings`).
+  - Wired `StudentDashboardScreen` -> `MyBookingsScreen` -> `BookingDetailsScreen` through `BookingScope` + `AuthScope` (removing the dashboard's hardcoded `InMemoryBookingRepository`), added `'Unknown user'` fallbacks on blank tutor snapshots, and added loading/empty/error/offline retry + `'Load more'` UI states.
+  - Verified `dart format`, `flutter analyze --no-pub` (0 issues), and `flutter test` (429 tests passed).
+  - Remaining before closing `TUT-013`: live Firestore bookings index/stream smoke test and PR review/merge.
 - Continue using a separate feature branch and reviewed pull request for each implementation ticket.
