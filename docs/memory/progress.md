@@ -139,4 +139,9 @@
   - Added `TrustedBookingGateway` / `BookingConflictException` and `FirebaseTrustedBookingGateway`, wired through `BookingService`, `BookingProvider`, `AppDependencies.firebase`, and `BookingReviewScreen` (`"Just booked, pick another"` + `SlotProvider.generateSlots` refresh on conflict).
   - Verified Cloud Function lint, build, and 10 Node unit tests (`npm run lint && npm run build && npm test`), `dart format`, `flutter analyze --no-pub` (0 issues), and `flutter test` (423 tests passed).
   - Remaining before closing `TUT-011`: live Cloud Functions / emulator smoke test and PR review/merge.
+- `TUT-012` (Enforce student overlap and three-booking limit) implemented on `feature/TUT-012-student-booking-limits`:
+  - Updated `executeCreateBooking` and Firestore transaction adapter (`functions/src/bookingLogic.ts`, `functions/src/index.ts`, `lib/core/firebase/firestore_collections.dart`) to read and update `/student_booking_guards/{studentId}` atomically inside each booking transaction so concurrent requests for the same student serialize and retry safely.
+  - Enforced server-side overlap rejection across tutors (`'You already have an overlapping session.'`) and the 3 future upcoming active bookings limit (`'You can have at most three upcoming bookings.'`), ignoring cancelled/completed/past bookings and permitting exact adjacent back-to-back boundaries.
+  - Verified Cloud Function lint, build, and 16 Node unit tests (`npm run lint && npm run build && npm test`), `dart format`, `flutter analyze --no-pub` (0 issues), and `flutter test` (425 tests passed).
+  - Remaining before closing `TUT-012`: live Cloud Functions / emulator smoke test and PR review/merge.
 - Continue using a separate feature branch and reviewed pull request for each implementation ticket.

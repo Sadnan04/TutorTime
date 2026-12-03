@@ -60,6 +60,29 @@ export interface TimeOffRecord {
   reason?: string | null;
 }
 
+export interface ActiveStudentBookingRecord {
+  id: string;
+  studentId: string;
+  tutorId: string;
+  startAt: Date;
+  endAt: Date;
+  status: string;
+}
+
+export interface StudentBookingGuardRecord {
+  studentId: string;
+  version: number;
+  activeUpcomingCount: number;
+  lastMutationBookingId?: string;
+}
+
+export interface StudentBookingGuardPayload {
+  studentId: string;
+  version: number;
+  activeUpcomingCount: number;
+  lastMutationBookingId: string;
+}
+
 export interface BookingRecordPayload {
   id: string;
   studentId: string;
@@ -115,6 +138,10 @@ export interface CreateBookingResponse {
 }
 
 export interface BookingTransactionContext {
+  getStudentGuard(studentId: string): Promise<StudentBookingGuardRecord | null>;
+  getActiveStudentBookings(
+    studentId: string,
+  ): Promise<ActiveStudentBookingRecord[]>;
   getUser(userId: string): Promise<UserRecord | null>;
   getTutor(tutorId: string): Promise<TutorRecord | null>;
   getWeeklyAvailability(tutorId: string): Promise<WeeklyAvailabilityRecord[]>;
@@ -127,6 +154,7 @@ export interface BookingTransactionContext {
   ): void;
   setBooking(bookingId: string, booking: BookingRecordPayload): void;
   createBookingEvent(eventId: string, event: BookingEventRecordPayload): void;
+  setStudentGuard(studentId: string, guard: StudentBookingGuardPayload): void;
 }
 
 export interface TransactionalBookingStore {
@@ -526,6 +554,11 @@ export async function executeCreateBooking(
       );
     }
 
+    // Read per-student guard first after auth so concurrent mutations for the
+    // same student serialize/retry inside the Firestore transaction.
+    const existingGuard = await tx.getStudentGuard(callerUid);
+    const activeStudentBookings = await tx.getActiveStudentBookings(callerUid);
+
     const tutorProfile = await tx.getTutor(tutorId);
     if (!tutorProfile) {
       throw new BookingFunctionError('not-found', 'Tutor profile not found.');
@@ -576,6 +609,37 @@ export async function executeCreateBooking(
       timeOffs,
     });
 
+    const endAt = new Date(
+      startAt.getTime() + tutorProfile.sessionMinutes * ONE_MINUTE_MS,
+    );
+
+    const hasStudentOverlap = activeStudentBookings.some(
+      (booking) =>
+        booking.id !== bookingId &&
+        booking.status === 'upcoming' &&
+        startAt.getTime() < booking.endAt.getTime() &&
+        endAt.getTime() > booking.startAt.getTime(),
+    );
+    if (hasStudentOverlap) {
+      throw new BookingFunctionError(
+        'failed-precondition',
+        'You already have an overlapping session.',
+      );
+    }
+
+    const upcomingBookingCount = activeStudentBookings.filter(
+      (booking) =>
+        booking.id !== bookingId &&
+        booking.status === 'upcoming' &&
+        booking.startAt.getTime() > now.getTime(),
+    ).length;
+    if (upcomingBookingCount >= 3) {
+      throw new BookingFunctionError(
+        'failed-precondition',
+        'You can have at most three upcoming bookings.',
+      );
+    }
+
     const isRebook =
       existingBooking != null && existingBooking.status === 'cancelled';
 
@@ -583,9 +647,6 @@ export async function executeCreateBooking(
       tx.archiveCancelledBooking(bookingId, existingBooking, now.getTime());
     }
 
-    const endAt = new Date(
-      startAt.getTime() + tutorProfile.sessionMinutes * ONE_MINUTE_MS,
-    );
     const tutorNameSnapshot = tutorUser?.name?.trim() || 'Unknown user';
 
     const bookingPayload: BookingRecordPayload = {
@@ -618,6 +679,12 @@ export async function executeCreateBooking(
 
     tx.setBooking(bookingId, bookingPayload);
     tx.createBookingEvent(eventId, eventPayload);
+    tx.setStudentGuard(callerUid, {
+      studentId: callerUid,
+      version: (existingGuard?.version ?? 0) + 1,
+      activeUpcomingCount: upcomingBookingCount + 1,
+      lastMutationBookingId: bookingId,
+    });
 
     return {
       booking: {

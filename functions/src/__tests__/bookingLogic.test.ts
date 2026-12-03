@@ -5,9 +5,12 @@ import {
   BookingFunctionError,
   buildDeterministicBookingId,
   executeCreateBooking,
+  type ActiveStudentBookingRecord,
   type BookingEventRecordPayload,
   type BookingRecordPayload,
   type BookingTransactionContext,
+  type StudentBookingGuardPayload,
+  type StudentBookingGuardRecord,
   type TimeOffRecord,
   type TransactionalBookingStore,
   type TutorRecord,
@@ -28,6 +31,8 @@ class InMemoryTransactionalBookingStore implements TransactionalBookingStore {
   bookings = new Map<string, Record<string, unknown>>();
   bookingHistory = new Map<string, StoredHistoryEntry[]>();
   bookingEvents = new Map<string, BookingEventRecordPayload>();
+  studentGuards = new Map<string, StudentBookingGuardRecord>();
+  guardReadCount = 0;
   failOnCreateEvent = false;
   readDelayMs = 0;
 
@@ -36,7 +41,7 @@ class InMemoryTransactionalBookingStore implements TransactionalBookingStore {
   async runTransaction<T>(
     updateFunction: (tx: BookingTransactionContext) => Promise<T>,
   ): Promise<T> {
-    for (let attempt = 0; attempt < 5; attempt++) {
+    for (let attempt = 0; attempt < 10; attempt++) {
       const startVersion = this.version;
       const pendingHistory: Array<{
         bookingId: string;
@@ -44,8 +49,33 @@ class InMemoryTransactionalBookingStore implements TransactionalBookingStore {
       }> = [];
       const pendingBookings = new Map<string, BookingRecordPayload>();
       const pendingEvents = new Map<string, BookingEventRecordPayload>();
+      const pendingGuards = new Map<string, StudentBookingGuardPayload>();
 
       const tx: BookingTransactionContext = {
+        getStudentGuard: async (studentId) => {
+          this.guardReadCount += 1;
+          if (this.readDelayMs > 0) {
+            await new Promise((resolve) => setTimeout(resolve, this.readDelayMs));
+          }
+          const guard = this.studentGuards.get(studentId);
+          return guard ? { ...guard } : null;
+        },
+        getActiveStudentBookings: async (studentId) => {
+          const results: ActiveStudentBookingRecord[] = [];
+          for (const raw of this.bookings.values()) {
+            if (raw.studentId === studentId && raw.status === 'upcoming') {
+              results.push({
+                id: String(raw.id),
+                studentId: String(raw.studentId),
+                tutorId: String(raw.tutorId),
+                startAt: new Date(String(raw.startAt)),
+                endAt: new Date(String(raw.endAt)),
+                status: String(raw.status),
+              });
+            }
+          }
+          return results;
+        },
         getUser: async (userId) => {
           if (this.readDelayMs > 0) {
             await new Promise((resolve) => setTimeout(resolve, this.readDelayMs));
@@ -82,6 +112,9 @@ class InMemoryTransactionalBookingStore implements TransactionalBookingStore {
           }
           pendingEvents.set(eventId, event);
         },
+        setStudentGuard: (studentId, guard) => {
+          pendingGuards.set(studentId, guard);
+        },
       };
 
       const result = await updateFunction(tx);
@@ -106,6 +139,9 @@ class InMemoryTransactionalBookingStore implements TransactionalBookingStore {
       }
       for (const [eventId, event] of pendingEvents.entries()) {
         this.bookingEvents.set(eventId, event);
+      }
+      for (const [studentId, guard] of pendingGuards.entries()) {
+        this.studentGuards.set(studentId, { ...guard });
       }
       return result;
     }
@@ -441,4 +477,304 @@ test('validates midnight-crossing intervals and DST spring-forward boundaries', 
     () => new Date('2026-03-08T00:00:00.000Z'),
   );
   assert.equal(midnightCrossing.booking.status, 'upcoming');
+});
+
+function addSecondTutor(
+  store: InMemoryTransactionalBookingStore,
+  sessionMinutes = 60,
+): void {
+  store.users.set('tutor_2', {
+    id: 'tutor_2',
+    name: 'Prof. Tariq Hasan',
+    role: 'tutor',
+  });
+  store.tutors.set('tutor_2', {
+    userId: 'tutor_2',
+    subjects: ['Physics'],
+    sessionMinutes,
+    hourlyRate: 50,
+    currency: 'USD',
+  });
+  // Same Monday window plus Tuesday 09:00-14:00 Asia/Dhaka (03:00-08:00 UTC)
+  store.weeklyAvailability.push(
+    {
+      tutorId: 'tutor_2',
+      dayOfWeek: 1,
+      timeZoneId: 'Asia/Dhaka',
+      intervals: [{ startMinute: 9 * 60, endMinute: 14 * 60 }],
+    },
+    {
+      tutorId: 'tutor_2',
+      dayOfWeek: 2,
+      timeZoneId: 'Asia/Dhaka',
+      intervals: [{ startMinute: 9 * 60, endMinute: 14 * 60 }],
+    },
+  );
+}
+
+test('reads and updates student booking guard document atomically on booking creation', async () => {
+  const store = createSeededStore();
+  const clock = () => new Date('2026-06-01T00:00:00.000Z');
+
+  const first = await executeCreateBooking(
+    store,
+    {
+      callerUid: 'student_1',
+      tutorId: 'tutor_1',
+      startAtIso: '2026-06-01T03:00:00.000Z',
+    },
+    clock,
+  );
+  assert.ok(store.guardReadCount >= 1);
+  assert.deepEqual(store.studentGuards.get('student_1'), {
+    studentId: 'student_1',
+    version: 1,
+    activeUpcomingCount: 1,
+    lastMutationBookingId: first.booking.id,
+  });
+
+  // Back-to-back session at 04:00 UTC succeeds and increments guard version/count.
+  const second = await executeCreateBooking(
+    store,
+    {
+      callerUid: 'student_1',
+      tutorId: 'tutor_1',
+      startAtIso: '2026-06-01T04:00:00.000Z',
+    },
+    clock,
+  );
+  assert.deepEqual(store.studentGuards.get('student_1'), {
+    studentId: 'student_1',
+    version: 2,
+    activeUpcomingCount: 2,
+    lastMutationBookingId: second.booking.id,
+  });
+});
+
+test('does not update student guard on transaction rollback', async () => {
+  const store = createSeededStore();
+  store.failOnCreateEvent = true;
+
+  await assert.rejects(() =>
+    executeCreateBooking(
+      store,
+      {
+        callerUid: 'student_1',
+        tutorId: 'tutor_1',
+        startAtIso: '2026-06-01T03:00:00.000Z',
+      },
+      () => new Date('2026-06-01T00:00:00.000Z'),
+    ),
+  );
+
+  assert.equal(store.studentGuards.size, 0);
+});
+
+test('rejects overlapping sessions across different tutors and allows adjacent back-to-back sessions', async () => {
+  const store = createSeededStore();
+  addSecondTutor(store, 30);
+  const clock = () => new Date('2026-06-01T00:00:00.000Z');
+
+  // Student books 03:00-04:00 UTC with tutor_1.
+  await executeCreateBooking(
+    store,
+    {
+      callerUid: 'student_1',
+      tutorId: 'tutor_1',
+      startAtIso: '2026-06-01T03:00:00.000Z',
+    },
+    clock,
+  );
+
+  // Partial overlap 03:30-04:00 UTC with tutor_2 must be rejected.
+  await assert.rejects(
+    () =>
+      executeCreateBooking(
+        store,
+        {
+          callerUid: 'student_1',
+          tutorId: 'tutor_2',
+          startAtIso: '2026-06-01T03:30:00.000Z',
+        },
+        clock,
+      ),
+    (err: unknown) =>
+      err instanceof BookingFunctionError &&
+      err.code === 'failed-precondition' &&
+      err.message === 'You already have an overlapping session.',
+  );
+
+  // Exact adjacent boundary 04:00-04:30 UTC with tutor_2 succeeds.
+  const adjacent = await executeCreateBooking(
+    store,
+    {
+      callerUid: 'student_1',
+      tutorId: 'tutor_2',
+      startAtIso: '2026-06-01T04:00:00.000Z',
+    },
+    clock,
+  );
+  assert.equal(adjacent.booking.status, 'upcoming');
+});
+
+test('ignores cancelled and completed bookings for overlap and three-booking limit, rejecting fourth upcoming booking', async () => {
+  const store = createSeededStore();
+  addSecondTutor(store, 60);
+  const now = new Date('2026-06-01T00:00:00.000Z');
+  const clock = () => now;
+
+  // Add non-counted bookings at 03:00 UTC: one cancelled, one completed, plus one past-start upcoming booking.
+  store.bookings.set('past_completed', {
+    id: 'past_completed',
+    studentId: 'student_1',
+    tutorId: 'tutor_2',
+    subject: 'Physics',
+    startAt: '2026-06-01T03:00:00.000Z',
+    endAt: '2026-06-01T04:00:00.000Z',
+    status: 'completed',
+  });
+  store.bookings.set('past_cancelled', {
+    id: 'past_cancelled',
+    studentId: 'student_1',
+    tutorId: 'tutor_2',
+    subject: 'Physics',
+    startAt: '2026-06-01T03:00:00.000Z',
+    endAt: '2026-06-01T04:00:00.000Z',
+    status: 'cancelled',
+  });
+  store.bookings.set('past_unclosed', {
+    id: 'past_unclosed',
+    studentId: 'student_1',
+    tutorId: 'tutor_2',
+    subject: 'Physics',
+    startAt: '2026-05-31T03:00:00.000Z',
+    endAt: '2026-05-31T04:00:00.000Z',
+    status: 'upcoming',
+  });
+
+  // Create 3 future upcoming bookings for student_1.
+  await executeCreateBooking(
+    store,
+    { callerUid: 'student_1', tutorId: 'tutor_1', startAtIso: '2026-06-01T03:00:00.000Z' },
+    clock,
+  );
+  await executeCreateBooking(
+    store,
+    { callerUid: 'student_1', tutorId: 'tutor_1', startAtIso: '2026-06-01T04:00:00.000Z' },
+    clock,
+  );
+  await executeCreateBooking(
+    store,
+    { callerUid: 'student_1', tutorId: 'tutor_1', startAtIso: '2026-06-01T05:00:00.000Z' },
+    clock,
+  );
+
+  assert.equal(store.studentGuards.get('student_1')?.activeUpcomingCount, 3);
+
+  // Fourth future upcoming booking (with tutor_2 on Tuesday) is rejected.
+  await assert.rejects(
+    () =>
+      executeCreateBooking(
+        store,
+        {
+          callerUid: 'student_1',
+          tutorId: 'tutor_2',
+          startAtIso: '2026-06-02T03:00:00.000Z',
+        },
+        clock,
+      ),
+    (err: unknown) =>
+      err instanceof BookingFunctionError &&
+      err.code === 'failed-precondition' &&
+      err.message === 'You can have at most three upcoming bookings.',
+  );
+});
+
+test('serializes simultaneous overlapping requests by the same student across different tutors', async () => {
+  const store = createSeededStore();
+  addSecondTutor(store, 60);
+  store.readDelayMs = 10;
+  const clock = () => new Date('2026-06-01T00:00:00.000Z');
+
+  const results = await Promise.allSettled([
+    executeCreateBooking(
+      store,
+      {
+        callerUid: 'student_1',
+        tutorId: 'tutor_1',
+        startAtIso: '2026-06-01T03:00:00.000Z',
+      },
+      clock,
+    ),
+    executeCreateBooking(
+      store,
+      {
+        callerUid: 'student_1',
+        tutorId: 'tutor_2',
+        startAtIso: '2026-06-01T03:00:00.000Z',
+      },
+      clock,
+    ),
+  ]);
+
+  const fulfilled = results.filter((r) => r.status === 'fulfilled');
+  const rejected = results.filter((r) => r.status === 'rejected');
+
+  assert.equal(fulfilled.length, 1);
+  assert.equal(rejected.length, 1);
+  assert.ok(rejected[0].reason instanceof BookingFunctionError);
+  assert.equal(rejected[0].reason.code, 'failed-precondition');
+  assert.equal(
+    rejected[0].reason.message,
+    'You already have an overlapping session.',
+  );
+  assert.equal(store.studentGuards.get('student_1')?.activeUpcomingCount, 1);
+});
+
+test('serializes simultaneous non-overlapping bookings across tutors at the 3-booking boundary', async () => {
+  const store = createSeededStore();
+  addSecondTutor(store, 60);
+  const clock = () => new Date('2026-06-01T00:00:00.000Z');
+
+  // Seed 2 existing future upcoming bookings first.
+  await executeCreateBooking(
+    store,
+    { callerUid: 'student_1', tutorId: 'tutor_1', startAtIso: '2026-06-01T03:00:00.000Z' },
+    clock,
+  );
+  await executeCreateBooking(
+    store,
+    { callerUid: 'student_1', tutorId: 'tutor_1', startAtIso: '2026-06-01T04:00:00.000Z' },
+    clock,
+  );
+
+  store.readDelayMs = 10;
+
+  // Attempt 2 concurrent non-overlapping bookings (only 1 can become the 3rd booking; the other must become rejected 4th).
+  const results = await Promise.allSettled([
+    executeCreateBooking(
+      store,
+      { callerUid: 'student_1', tutorId: 'tutor_1', startAtIso: '2026-06-01T05:00:00.000Z' },
+      clock,
+    ),
+    executeCreateBooking(
+      store,
+      { callerUid: 'student_1', tutorId: 'tutor_2', startAtIso: '2026-06-02T03:00:00.000Z' },
+      clock,
+    ),
+  ]);
+
+  const fulfilled = results.filter((r) => r.status === 'fulfilled');
+  const rejected = results.filter((r) => r.status === 'rejected');
+
+  assert.equal(fulfilled.length, 1);
+  assert.equal(rejected.length, 1);
+  assert.ok(rejected[0].reason instanceof BookingFunctionError);
+  assert.equal(rejected[0].reason.code, 'failed-precondition');
+  assert.equal(
+    rejected[0].reason.message,
+    'You can have at most three upcoming bookings.',
+  );
+  assert.equal(store.studentGuards.get('student_1')?.activeUpcomingCount, 3);
+  assert.equal(store.bookings.size, 3);
 });

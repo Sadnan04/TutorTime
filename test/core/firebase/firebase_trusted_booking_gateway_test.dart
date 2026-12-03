@@ -212,5 +212,77 @@ void main() {
         );
       },
     );
+
+    test(
+      'preserves FAILED_PRECONDITION overlap and three-booking messages',
+      () async {
+        for (final message in const [
+          'You already have an overlapping session.',
+          'You can have at most three upcoming bookings.',
+        ]) {
+          final gateway = FirebaseTrustedBookingGateway(
+            app: _FakeFirebaseApp(),
+            auth: _FakeFirebaseAuth(_FakeUser(uid: 'student-1')),
+            emulatorOrigin: '',
+            httpInvoker:
+                ({required uri, required headers, required body}) async {
+                  return CallableHttpResponse(
+                    statusCode: 400,
+                    body: jsonEncode({
+                      'error': {
+                        'status': 'FAILED_PRECONDITION',
+                        'message': message,
+                      },
+                    }),
+                  );
+                },
+          );
+
+          await expectLater(
+            () => gateway.createBooking(
+              studentId: 'student-1',
+              tutorId: 'tutor-1',
+              startAt: DateTime.utc(2026, 6, 1, 3, 0),
+            ),
+            throwsA(
+              isA<StateError>().having((e) => e.message, 'message', message),
+            ),
+          );
+        }
+      },
+    );
+
+    test('preserves FAILED_PRECONDITION overlap and three-booking messages', () async {
+      for (final message in const [
+        'You already have an overlapping session.',
+        'You can have at most three upcoming bookings.',
+      ]) {
+        final gateway = FirebaseTrustedBookingGateway(
+          app: _FakeFirebaseApp(),
+          auth: _FakeFirebaseAuth(_FakeUser(uid: 'student-1')),
+          emulatorOrigin: '',
+          httpInvoker: ({required uri, required headers, required body}) async {
+            return CallableHttpResponse(
+              statusCode: 400,
+              body: jsonEncode({
+                'error': {
+                  'status': 'FAILED_PRECONDITION',
+                  'message': message,
+                },
+              }),
+            );
+          },
+        );
+
+        await expectLater(
+          () => gateway.createBooking(
+            studentId: 'student-1',
+            tutorId: 'tutor-1',
+            startAt: DateTime.utc(2026, 6, 1, 3, 0),
+          ),
+          throwsA(isA<StateError>().having((e) => e.message, 'message', message)),
+        );
+      }
+    });
   });
 }

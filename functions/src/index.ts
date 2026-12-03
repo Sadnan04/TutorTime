@@ -10,10 +10,13 @@ import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import {
   BookingFunctionError,
   executeCreateBooking,
+  type ActiveStudentBookingRecord,
   type AvailabilityIntervalRecord,
   type BookingEventRecordPayload,
   type BookingRecordPayload,
   type BookingTransactionContext,
+  type StudentBookingGuardPayload,
+  type StudentBookingGuardRecord,
   type TimeOffRecord,
   type TransactionalBookingStore,
   type TutorRecord,
@@ -31,6 +34,7 @@ const COLLECTIONS = {
   bookings: 'bookings',
   bookingHistory: 'history',
   bookingEvents: 'booking_events',
+  studentBookingGuards: 'student_booking_guards',
 } as const;
 
 function coerceDate(value: unknown): Date | null {
@@ -65,6 +69,62 @@ function createFirestoreBookingStore(
     ): Promise<T> {
       return db.runTransaction(async (firestoreTx) => {
         const txContext: BookingTransactionContext = {
+          async getStudentGuard(
+            studentId: string,
+          ): Promise<StudentBookingGuardRecord | null> {
+            const snap = await firestoreTx.get(
+              db.collection(COLLECTIONS.studentBookingGuards).doc(studentId),
+            );
+            const data = snap.data();
+            if (!snap.exists || !data) {
+              return null;
+            }
+            return {
+              studentId: snap.id,
+              version: typeof data.version === 'number' ? data.version : 0,
+              activeUpcomingCount:
+                typeof data.activeUpcomingCount === 'number'
+                  ? data.activeUpcomingCount
+                  : 0,
+              lastMutationBookingId:
+                typeof data.lastMutationBookingId === 'string'
+                  ? data.lastMutationBookingId
+                  : undefined,
+            };
+          },
+
+          async getActiveStudentBookings(
+            studentId: string,
+          ): Promise<ActiveStudentBookingRecord[]> {
+            const query = db
+              .collection(COLLECTIONS.bookings)
+              .where('studentId', '==', studentId)
+              .where('status', '==', 'upcoming');
+            const snap = await firestoreTx.get(query);
+            const results: ActiveStudentBookingRecord[] = [];
+            for (const doc of snap.docs) {
+              const data = doc.data();
+              const startAt = coerceDate(data.startAt);
+              const endAt = coerceDate(data.endAt);
+              if (startAt == null || endAt == null) {
+                continue;
+              }
+              results.push({
+                id: doc.id,
+                studentId:
+                  typeof data.studentId === 'string'
+                    ? data.studentId
+                    : studentId,
+                tutorId: typeof data.tutorId === 'string' ? data.tutorId : '',
+                startAt,
+                endAt,
+                status:
+                  typeof data.status === 'string' ? data.status : 'upcoming',
+              });
+            }
+            return results;
+          },
+
           async getUser(userId: string): Promise<UserRecord | null> {
             const snap = await firestoreTx.get(
               db.collection(COLLECTIONS.users).doc(userId),
@@ -249,6 +309,22 @@ function createFirestoreBookingStore(
               occurredAt: Timestamp.fromDate(event.occurredAt),
               serverTimestamp: FieldValue.serverTimestamp(),
               reason: event.reason,
+            });
+          },
+
+          setStudentGuard(
+            studentId: string,
+            guard: StudentBookingGuardPayload,
+          ): void {
+            const guardRef = db
+              .collection(COLLECTIONS.studentBookingGuards)
+              .doc(studentId);
+            firestoreTx.set(guardRef, {
+              studentId: guard.studentId,
+              version: guard.version,
+              activeUpcomingCount: guard.activeUpcomingCount,
+              lastMutationBookingId: guard.lastMutationBookingId,
+              updatedAt: FieldValue.serverTimestamp(),
             });
           },
         };
