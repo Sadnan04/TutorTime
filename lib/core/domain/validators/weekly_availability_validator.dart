@@ -1,7 +1,33 @@
-﻿import '../weekly_availability.dart';
+import 'package:timezone/data/latest.dart' as timezone_data;
+import 'package:timezone/timezone.dart' as tz;
+
+import '../weekly_availability.dart';
 
 class WeeklyAvailabilityValidator {
   const WeeklyAvailabilityValidator._();
+
+  static bool _timeZonesInitialized = false;
+
+  static void _ensureTimeZonesInitialized() {
+    if (_timeZonesInitialized) return;
+    timezone_data.initializeTimeZones();
+    _timeZonesInitialized = true;
+  }
+
+  /// Returns whether [timeZoneId] is a recognized IANA timezone identifier.
+  static bool isValidIanaTimeZone(String timeZoneId) {
+    final trimmed = timeZoneId.trim();
+    if (trimmed.isEmpty) return false;
+    if (trimmed == 'UTC') return true;
+
+    _ensureTimeZonesInitialized();
+    try {
+      tz.getLocation(trimmed);
+      return true;
+    } on tz.LocationNotFoundException {
+      return false;
+    }
+  }
 
   static void validate(WeeklyAvailability availability) {
     if (availability.tutorId.trim().isEmpty) {
@@ -13,8 +39,13 @@ class WeeklyAvailabilityValidator {
       throw ArgumentError('Day of week must be between 1 and 7.');
     }
 
-    if (availability.timeZoneId.trim().isEmpty) {
+    final trimmedTimeZone = availability.timeZoneId.trim();
+    if (trimmedTimeZone.isEmpty) {
       throw ArgumentError('Timezone ID is required.');
+    }
+
+    if (!isValidIanaTimeZone(trimmedTimeZone)) {
+      throw ArgumentError('Timezone ID must be a valid IANA timezone.');
     }
 
     final intervals = availability.intervals;
@@ -23,7 +54,9 @@ class WeeklyAvailabilityValidator {
       if (interval.startMinute < 0 ||
           interval.endMinute > 24 * 60 ||
           interval.startMinute >= interval.endMinute) {
-        throw ArgumentError('Availability intervals must have valid start and end times.');
+        throw ArgumentError(
+          'Availability intervals must have valid start and end times.',
+        );
       }
     }
 

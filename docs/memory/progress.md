@@ -118,4 +118,9 @@
   - Updated `TutorDiscoveryService`, `TutorDiscoveryProvider` (`defaultPageSize = 30`, `loadMore`, `hasMore`), `AppDependencies`, `TutorDiscoveryScreen`, `TutorCard`, and `TutorDetailsScreen` to support combined search + subject filtering, bounded pagination with `Load more`, and keeping tutors without upcoming slots visible with `"No slots"`.
   - Verified `dart format`, `flutter analyze --no-pub` (0 issues), and `flutter test --no-pub` (398 tests passed).
   - Remaining before closing `TUT-007`: live Firestore discovery smoke test and PR review/merge.
+- `TUT-008` (Implement weekly availability management) implemented on `feature/TUT-008-weekly-availability`:
+  - Added IANA timezone validation in `WeeklyAvailabilityValidator` (with `'UTC'` support shared with `SlotGenerationService`).
+  - Added `Scheduling timezone` IANA selector (`_timeZoneId` / `_savedTimeZoneId`), cancel rollback, save-error preservation (`_saveError`), and `AvailabilityProvider.isSaving` + clean error formatting.
+  - Verified `dart format`, `flutter analyze --no-pub` (0 issues), and `flutter test --no-pub` (409 tests passed, including timezone persistence, double-submit protection, and booking-preservation tests).
+  - Remaining before closing `TUT-008`: live Firestore availability smoke test and PR review/merge.
 - Continue using a separate feature branch and reviewed pull request for each implementation ticket.

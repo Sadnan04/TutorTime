@@ -1,4 +1,4 @@
-﻿import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_test/flutter_test.dart';
 import 'package:tutortime/core/domain/availability_interval.dart';
 import 'package:tutortime/core/domain/weekly_availability.dart';
 import 'package:tutortime/core/domain/validators/weekly_availability_validator.dart';
@@ -121,6 +121,26 @@ void main() {
         ),
         returnsNormally,
       );
+    });
+
+    test('rejects an unrecognized timezone ID', () {
+      expect(
+        () => WeeklyAvailabilityValidator.validate(
+          createAvailability(timeZoneId: 'Invalid/Timezone'),
+        ),
+        throwsArgumentError,
+      );
+    });
+
+    test('accepts recognized IANA timezone IDs', () {
+      for (final zone in ['UTC', 'Asia/Dhaka', 'America/New_York']) {
+        expect(
+          () => WeeklyAvailabilityValidator.validate(
+            createAvailability(timeZoneId: zone),
+          ),
+          returnsNormally,
+        );
+      }
     });
   });
 }

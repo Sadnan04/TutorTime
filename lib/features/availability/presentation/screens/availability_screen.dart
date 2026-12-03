@@ -9,6 +9,7 @@ import '../../../../core/providers/availability_scope.dart';
 import '../../../../core/providers/availability_provider.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/widgets/app_button.dart';
+import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/app_section_header.dart';
 import '../../domain/availability_interval.dart' as editor;
 import '../widgets/time_off_section.dart';
@@ -32,12 +33,25 @@ class _AvailabilityScreenState extends State<AvailabilityScreen> {
     'Sunday',
   ];
 
+  static const List<String> _supportedTimeZones = [
+    'Asia/Dhaka',
+    'UTC',
+    'Asia/Kolkata',
+    'Asia/Singapore',
+    'Europe/London',
+    'America/New_York',
+    'America/Los_Angeles',
+    'Australia/Sydney',
+  ];
+
   int _editorRevision = 0;
   String? _requestedTutorId;
+  String _savedTimeZoneId = 'Asia/Dhaka';
   String _timeZoneId = 'Asia/Dhaka';
   bool _isLoading = true;
   bool _isSaving = false;
   String? _loadError;
+  String? _saveError;
 
   AvailabilityProvider? _availabilityProvider;
 
@@ -134,7 +148,8 @@ class _AvailabilityScreenState extends State<AvailabilityScreen> {
     }
 
     if (provider.weeklyAvailability.isNotEmpty) {
-      _timeZoneId = provider.weeklyAvailability.first.timeZoneId;
+      _savedTimeZoneId = provider.weeklyAvailability.first.timeZoneId;
+      _timeZoneId = _savedTimeZoneId;
     }
 
     final timeOff = provider.timeOffs.map((record) {
@@ -177,7 +192,7 @@ class _AvailabilityScreenState extends State<AvailabilityScreen> {
 
     setState(() {
       _isSaving = true;
-      _loadError = null;
+      _saveError = null;
     });
 
     try {
@@ -268,12 +283,16 @@ class _AvailabilityScreenState extends State<AvailabilityScreen> {
     } catch (error) {
       if (!mounted) return;
 
+      final message = error
+          .toString()
+          .replaceFirst('Bad state: ', '')
+          .replaceFirst('Invalid argument(s): ', '');
       setState(() {
         _isSaving = false;
-        _loadError = error.toString().replaceFirst('Bad state: ', '');
+        _saveError = message;
       });
 
-      _showMessage(_loadError!);
+      _showMessage(message);
     }
   }
 
@@ -282,6 +301,8 @@ class _AvailabilityScreenState extends State<AvailabilityScreen> {
 
     setState(() {
       _editorRevision++;
+      _timeZoneId = _savedTimeZoneId;
+      _saveError = null;
       _workingAvailability = _copyAvailability(_savedAvailability);
       _workingTimeOff = List<TimeOffEntry>.of(_savedTimeOff);
     });
@@ -337,6 +358,11 @@ class _AvailabilityScreenState extends State<AvailabilityScreen> {
       );
     }
 
+    final timeZoneOptions = <String>[
+      ..._supportedTimeZones,
+      if (!_supportedTimeZones.contains(_timeZoneId)) _timeZoneId,
+    ];
+
     return SingleChildScrollView(
       primary: true,
       physics: const AlwaysScrollableScrollPhysics(),
@@ -351,6 +377,36 @@ class _AvailabilityScreenState extends State<AvailabilityScreen> {
                 'Set your regular teaching hours and planned days off.',
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.xl),
+              const AppSectionHeader(
+                title: 'Scheduling timezone',
+                subtitle:
+                    'Weekly teaching hours use your selected IANA timezone.',
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              AppCard(
+                child: DropdownButtonFormField<String>(
+                  initialValue: _timeZoneId,
+                  decoration: const InputDecoration(
+                    labelText: 'Timezone ID',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: timeZoneOptions
+                      .map(
+                        (zone) => DropdownMenuItem<String>(
+                          value: zone,
+                          child: Text(zone),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: _isSaving
+                      ? null
+                      : (value) {
+                          if (value == null) return;
+                          setState(() => _timeZoneId = value);
+                        },
                 ),
               ),
               const SizedBox(height: AppSpacing.xl),
@@ -380,6 +436,15 @@ class _AvailabilityScreenState extends State<AvailabilityScreen> {
                 },
               ),
               const SizedBox(height: AppSpacing.xl),
+              if (_saveError != null) ...[
+                Text(
+                  _saveError!,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: theme.colorScheme.error,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+              ],
               AppButton(
                 label: 'Save availability',
                 icon: Icons.check_rounded,

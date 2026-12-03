@@ -1,4 +1,4 @@
-﻿import 'package:timezone/data/latest.dart' as timezone_data;
+import 'package:timezone/data/latest.dart' as timezone_data;
 import 'package:timezone/timezone.dart' as tz;
 
 import '../../../core/domain/time_off.dart';
@@ -37,13 +37,9 @@ class SlotGenerationService {
       throw ArgumentError('A tutor must use one consistent timezone.');
     }
 
-    final location = tz.getLocation(timeZoneId);
+    final location = timeZoneId == 'UTC' ? tz.UTC : tz.getLocation(timeZoneId);
     final localNow = tz.TZDateTime.from(now.toUtc(), location);
-    final firstDate = DateTime(
-      localNow.year,
-      localNow.month,
-      localNow.day,
-    );
+    final firstDate = DateTime(localNow.year, localNow.month, localNow.day);
     final cutoffUtc = now.toUtc().add(const Duration(hours: 1));
 
     final tutorTimeOffs = timeOffs
@@ -94,9 +90,7 @@ class SlotGenerationService {
             }
 
             final startUtc = localStart.toUtc();
-            final endUtc = startUtc.add(
-              Duration(minutes: sessionMinutes),
-            );
+            final endUtc = startUtc.add(Duration(minutes: sessionMinutes));
 
             if (startUtc.isBefore(cutoffUtc)) continue;
 

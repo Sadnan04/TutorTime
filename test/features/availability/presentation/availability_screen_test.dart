@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tutortime/core/data/repositories/in_memory_availability_repository.dart';
@@ -7,6 +9,7 @@ import 'package:tutortime/core/data/seed_data.dart';
 import 'package:tutortime/core/domain/app_user.dart';
 import 'package:tutortime/core/domain/repositories/auth_repository.dart';
 import 'package:tutortime/core/domain/user_role.dart';
+import 'package:tutortime/core/domain/weekly_availability.dart';
 import 'package:tutortime/core/providers/auth_provider.dart';
 import 'package:tutortime/core/providers/auth_scope.dart';
 import 'package:tutortime/core/providers/availability_provider.dart';
@@ -37,6 +40,28 @@ class _TestAuthRepository implements AuthRepository {
 
   @override
   Future<void> signOut() async {}
+}
+
+class _SlowFailingAvailabilityRepository
+    extends InMemoryAvailabilityRepository {
+  _SlowFailingAvailabilityRepository({super.initialWeeklyAvailability});
+
+  int saveCalls = 0;
+  bool failOnSave = false;
+  Completer<void>? pendingSave;
+
+  @override
+  Future<void> saveWeeklyAvailability(WeeklyAvailability availability) async {
+    saveCalls++;
+    final gate = pendingSave;
+    if (gate != null && !gate.isCompleted) {
+      await gate.future;
+    }
+    if (failOnSave) {
+      throw StateError('Network error saving availability.');
+    }
+    return super.saveWeeklyAvailability(availability);
+  }
 }
 
 void main() {
@@ -124,4 +149,113 @@ void main() {
     );
     expect(find.text('Save availability'), findsNothing);
   });
+
+  testWidgets('persists selected IANA timezone and reverts on cancel', (
+    tester,
+  ) async {
+    final user = SeedData.users.firstWhere((u) => u.role == UserRole.tutor);
+    final authProvider = AuthProvider(
+      authRepository: _TestAuthRepository(user),
+      studentRepository: InMemoryStudentRepository(),
+      tutorRepository: InMemoryTutorRepository(),
+    );
+    await authProvider.initialize();
+
+    final availabilityRepository = InMemoryAvailabilityRepository(
+      initialWeeklyAvailability: SeedData.weeklyAvailability,
+      initialTimeOffs: SeedData.timeOffs,
+    );
+    final availabilityProvider = AvailabilityProvider(availabilityRepository);
+
+    await tester.pumpWidget(
+      AuthScope(
+        notifier: authProvider,
+        child: AvailabilityScope(
+          notifier: availabilityProvider,
+          child: const MaterialApp(home: Scaffold(body: AvailabilityScreen())),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('America/New_York').last);
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('Save availability'));
+    await tester.tap(find.text('Save availability'));
+    await tester.pumpAndSettle();
+
+    final saved = await availabilityRepository.getWeeklyAvailability(user.id);
+    expect(saved, isNotEmpty);
+    expect(
+      saved.every((item) => item.timeZoneId == 'America/New_York'),
+      isTrue,
+    );
+
+    await tester.ensureVisible(find.byType(DropdownButtonFormField<String>));
+    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('UTC').last);
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('Cancel changes'));
+    await tester.tap(find.text('Cancel changes'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('America/New_York'), findsOneWidget);
+  });
+
+  testWidgets(
+    'prevents double-submit while saving and shows save errors without clearing editor',
+    (tester) async {
+      final user = SeedData.users.firstWhere((u) => u.role == UserRole.tutor);
+      final authProvider = AuthProvider(
+        authRepository: _TestAuthRepository(user),
+        studentRepository: InMemoryStudentRepository(),
+        tutorRepository: InMemoryTutorRepository(),
+      );
+      await authProvider.initialize();
+
+      final slowRepo = _SlowFailingAvailabilityRepository(
+        initialWeeklyAvailability: SeedData.weeklyAvailability,
+      );
+      final availabilityProvider = AvailabilityProvider(slowRepo);
+
+      await tester.pumpWidget(
+        AuthScope(
+          notifier: authProvider,
+          child: AvailabilityScope(
+            notifier: availabilityProvider,
+            child: const MaterialApp(
+              home: Scaffold(body: AvailabilityScreen()),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      slowRepo.pendingSave = Completer<void>();
+      slowRepo.failOnSave = true;
+
+      await tester.ensureVisible(find.text('Save availability'));
+      await tester.tap(find.text('Save availability'));
+      await tester.pump();
+
+      // Second tap while save is in-flight is ignored (button is disabled).
+      await tester.tap(find.byType(ElevatedButton));
+      await tester.pump();
+      expect(slowRepo.saveCalls, 1);
+
+      slowRepo.pendingSave!.complete();
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Network error saving availability.'),
+        findsAtLeastNWidgets(1),
+      );
+      expect(find.text('Weekly availability'), findsOneWidget);
+    },
+  );
 }
