@@ -25,20 +25,35 @@ class FirebaseBookingRepository implements BookingRepository {
         return null;
       }
 
-      final doc = await _firestore
-          .collection(FirestoreCollections.bookings)
-          .doc(trimmedId)
-          .get();
+      try {
+        final doc = await _firestore
+            .collection(FirestoreCollections.bookings)
+            .doc(trimmedId)
+            .get();
 
-      final data = doc.data();
-      if (!doc.exists || data == null) {
-        return null;
+        final data = doc.data();
+        if (!doc.exists || data == null) {
+          return null;
+        }
+
+        return FirestoreModelConverter.bookingFromFirestore(
+          data,
+          documentId: doc.id,
+        );
+      } on FirebaseException catch (error) {
+        if (error.code != 'permission-denied') {
+          rethrow;
+        }
+        final slotDoc = await _firestore
+            .collection(FirestoreCollections.bookedSlots)
+            .doc(trimmedId)
+            .get();
+        final slotData = slotDoc.data();
+        if (!slotDoc.exists || slotData == null) {
+          return null;
+        }
+        return _bookingFromSlotWindow(slotData, documentId: slotDoc.id);
       }
-
-      return FirestoreModelConverter.bookingFromFirestore(
-        data,
-        documentId: doc.id,
-      );
     });
   }
 
@@ -146,23 +161,45 @@ class FirebaseBookingRepository implements BookingRepository {
         return const <Booking>[];
       }
 
-      final snapshot = await _firestore
-          .collection(FirestoreCollections.bookings)
-          .where('tutorId', isEqualTo: trimmedId)
-          .orderBy('startAt', descending: false)
-          .limit(queryLimit)
-          .get();
+      try {
+        final snapshot = await _firestore
+            .collection(FirestoreCollections.bookings)
+            .where('tutorId', isEqualTo: trimmedId)
+            .orderBy('startAt', descending: false)
+            .limit(queryLimit)
+            .get();
 
-      final bookings = snapshot.docs
-          .map(
-            (doc) => FirestoreModelConverter.bookingFromFirestore(
-              doc.data(),
-              documentId: doc.id,
-            ),
-          )
-          .toList();
+        final bookings = snapshot.docs
+            .map(
+              (doc) => FirestoreModelConverter.bookingFromFirestore(
+                doc.data(),
+                documentId: doc.id,
+              ),
+            )
+            .toList();
 
-      return List<Booking>.unmodifiable(bookings);
+        return List<Booking>.unmodifiable(bookings);
+      } on FirebaseException catch (error) {
+        if (error.code != 'permission-denied') {
+          rethrow;
+        }
+        final slotSnapshot = await _firestore
+            .collection(FirestoreCollections.bookedSlots)
+            .where('tutorId', isEqualTo: trimmedId)
+            .limit(queryLimit)
+            .get();
+
+        final bookings =
+            slotSnapshot.docs
+                .map(
+                  (doc) =>
+                      _bookingFromSlotWindow(doc.data(), documentId: doc.id),
+                )
+                .toList()
+              ..sort((a, b) => a.startAt.compareTo(b.startAt));
+
+        return List<Booking>.unmodifiable(bookings);
+      }
     });
   }
 
@@ -339,24 +376,46 @@ class FirebaseBookingRepository implements BookingRepository {
         final bookingRef = _firestore
             .collection(FirestoreCollections.bookings)
             .doc(booking.id);
+        final bookedSlotRef = _firestore
+            .collection(FirestoreCollections.bookedSlots)
+            .doc(booking.id);
 
-        final existing = await bookingRef.get();
-        final existingData = existing.data();
-        if (existing.exists && existingData != null) {
-          final archivedData = Map<String, dynamic>.from(existingData);
-          archivedData['id'] ??= existing.id;
-          archivedData['archivedAt'] = FieldValue.serverTimestamp();
-          archivedData['archivedOrder'] = _historySequence++;
-          batch.set(
-            bookingRef.collection(FirestoreCollections.bookingHistory).doc(),
-            archivedData,
-          );
+        final slotDoc = await bookedSlotRef.get();
+        if (slotDoc.exists) {
+          try {
+            final existing = await bookingRef.get();
+            final existingData = existing.data();
+            if (existing.exists && existingData != null) {
+              final archivedData = Map<String, dynamic>.from(existingData);
+              archivedData['id'] ??= existing.id;
+              archivedData['archivedAt'] = FieldValue.serverTimestamp();
+              archivedData['archivedOrder'] = _historySequence++;
+              batch.set(
+                bookingRef
+                    .collection(FirestoreCollections.bookingHistory)
+                    .doc(),
+                archivedData,
+              );
+            }
+          } on FirebaseException catch (error) {
+            if (error.code != 'permission-denied') {
+              rethrow;
+            }
+          }
         }
 
         batch.set(
           bookingRef,
           FirestoreModelConverter.bookingToFirestore(booking),
         );
+        batch.set(bookedSlotRef, {
+          'id': booking.id,
+          'tutorId': booking.tutorId,
+          'startAt': Timestamp.fromDate(booking.startAt.toUtc()),
+          'endAt': Timestamp.fromDate(booking.endAt.toUtc()),
+          'status': booking.status.name,
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
       }
 
       for (final event in events) {
@@ -371,5 +430,21 @@ class FirebaseBookingRepository implements BookingRepository {
 
       await batch.commit();
     });
+  }
+
+  Booking _bookingFromSlotWindow(
+    Map<String, dynamic> data, {
+    required String documentId,
+  }) {
+    return FirestoreModelConverter.bookingFromFirestore({
+      ...data,
+      'id': data['id'] ?? documentId,
+      'studentId': data['studentId'] ?? 'unknown-student',
+      'subject': data['subject'] ?? 'Session',
+      'sessionMinutes': data['sessionMinutes'] ?? 60,
+      'tutorNameSnapshot': data['tutorNameSnapshot'] ?? 'Unknown user',
+      'hourlyRateSnapshot': data['hourlyRateSnapshot'] ?? 0,
+      'currencySnapshot': data['currencySnapshot'] ?? 'BDT',
+    }, documentId: documentId);
   }
 }

@@ -9,12 +9,15 @@ import '../../../core/domain/tutor_profile.dart';
 import '../data/slot_generation_service.dart';
 import 'trusted_booking_gateway.dart';
 
+typedef TutorNameLookup = Future<String?> Function(String tutorId);
+
 class BookingService {
   BookingService({
     required BookingRepository bookingRepository,
     required AvailabilityRepository availabilityRepository,
     required TutorRepository tutorRepository,
     required Map<String, String> tutorNames,
+    this.tutorNameLookup,
     this.trustedGateway,
     SlotGenerationService? slotGenerationService,
     DateTime Function()? clock,
@@ -29,6 +32,7 @@ class BookingService {
   final AvailabilityRepository _availability;
   final TutorRepository _tutors;
   final Map<String, String> _tutorNames;
+  final TutorNameLookup? tutorNameLookup;
   final TrustedBookingGateway? trustedGateway;
   final SlotGenerationService _slots;
   final DateTime Function() _clock;
@@ -183,8 +187,10 @@ class BookingService {
         throw BookingConflictException();
       }
 
-      final tutorName = _tutorNames[tutorId];
-      if (tutorName == null || tutorName.trim().isEmpty) {
+      final rawTutorName =
+          _tutorNames[tutorId] ?? await tutorNameLookup?.call(tutorId);
+      final tutorName = rawTutorName?.trim();
+      if (tutorName == null || tutorName.isEmpty) {
         throw StateError('Tutor name is unavailable.');
       }
 

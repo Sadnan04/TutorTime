@@ -1,142 +1,170 @@
 # TutorTime
 
-**Course:** IUB CSE464, Section 1
-**Project ID:** P08
-**Platforms:** Android and iOS
-**Stack:** Flutter/Dart, Firebase Authentication, Cloud Firestore, Firebase Cloud Functions
-**State management:** Provider (`ChangeNotifier`)
-**Team:** 3 members
-**Editor:** VS Code / Cursor
+**Course:** IUB CSE464, Section 1  
+**Project ID:** P08  
+**Platforms:** Android and iOS  
+**Stack:** Flutter/Dart, Firebase Authentication, Cloud Firestore, Firebase Cloud Functions (TypeScript, v2 `onCall` in `asia-south1`)  
+**State management:** Provider (`ChangeNotifier`)  
+**Team:** 3 members  
+**Editor:** VS Code / editor-independent CLI workflow  
+
+---
 
 ## Project Overview
 
-TutorTime is a peer-to-peer tutoring appointment booking application. Students can discover tutors, view availability, and book tutoring sessions. Tutors can manage their availability and appointments.
+TutorTime is a peer-to-peer tutoring appointment booking application supporting **Student** and **Tutor** workflows:
+- **Authentication & Role Routing:** Email/password registration and login backed by Firebase Authentication (`AuthGate`, `RoleGuard`, `StudentDashboardScreen`, `TutorDashboardScreen`).
+- **Profiles & Discovery:** Student and tutor profiles (`30`/`60`-minute tutor durations, `'Unknown user'` missing-profile fallback), search and subject filters, cursor-paginated tutor discovery (`limit = 30`), and 14-day timezone-aware slot previews.
+- **Weekly Availability & Time Off:** Persisted tutor IANA `timeZoneId`, midnight-crossing/DST-aware slot generation, and time-off creation with explicit conflict detection and tutor cancellation resolution.
+- **Trusted Bookings & Real-Time Streams:** Server-enforced transactional bookings (`createBooking`, `cancelBooking`, `rescheduleBooking`, `updateBookingOutcome` in `functions/src/index.ts`), per-student guard serialization (`/student_booking_guards/{studentId}`), 3-upcoming-booking cap, cross-tutor overlap protection, 1-hour lead-time / 2-hour student cancel cutoffs, immutable `/booking_events`, and live Firestore `.snapshots()` streams in `BookingProvider` (`MyBookingsScreen` and `TutorScheduleScreen`) with clean logout/dispose lifecycle cleanup.
+- **Security Rules & Composite Indexes:** Least-privilege rules in `firestore.rules` (participant-only reads, zero client writes on bookings/events/guards, no `/users` enumeration) and composite indexes in `firestore.indexes.json`.
 
-The application is being developed using Flutter and Firebase for Android and iOS.
+---
 
 ## Project Documentation
 
-Before starting development, review these documents:
+- [docs/requirements/PRD.md](docs/requirements/PRD.md) — Product requirements.
+- [docs/architecture/architecture.md](docs/architecture/architecture.md) — Architecture (`UI -> Provider -> Repository/Service -> Firebase`).
+- [docs/architecture/decisions/](docs/architecture/decisions/) — Architecture Decision Records (`ADR-001`–`ADR-015`).
+- [AGENTS.md](AGENTS.md) — Development, security, time, and AI agent coding rules.
+- [docs/planning/handover-checklist.md](docs/planning/handover-checklist.md) — Final release & course handover checklist.
+- [docs/memory/progress.md](docs/memory/progress.md), [docs/memory/issues.md](docs/memory/issues.md), [docs/memory/decision-log.md](docs/memory/decision-log.md) — Engineering logs.
 
-1. `docs/requirements/PRD.md` â€“ Product requirements.
-2. `docs/architecture/architecture.md` â€“ Application architecture.
-3. Architecture decision records (ADRs).
-4. `AGENTS.md` â€“ Development instructions.
-5. `docs/planning/epics.md` â€“ Project epics.
-6. `docs/planning/task-map.md` â€“ Ticket dependencies.
-7. `tickets/` â€“ Individual development tickets.
-
-Work only on tickets with status `Ready`.
-
-## Current Development Status
-
-### Flutter foundation
-
-- Flutter project initialized.
-- Android and iOS project structures generated.
-- Dependencies installed successfully.
-- Flutter environment verified.
-- Dart formatting completed.
-- Static analysis completed without issues.
-- Automated starter widget test passed.
-- Android debug APK built and installed successfully.
-- Android emulator launch verified.
-
-### Application features
-
-The current TUT-001 foundation branch contains the Flutter starter application. The full TutorTime application features are being developed through separate tickets.
-
-### Firebase
-
-Firebase has not yet been configured or connected in this foundation branch.
-
-Authentication, Firestore persistence, real-time synchronization, booking transactions, and security rules remain future implementation tasks.
+---
 
 ## Prerequisites
 
-Install the following tools:
+- **Flutter SDK** (stable channel) & Dart SDK (`flutter doctor`).
+- **Android Studio / Android SDK** (tested on `Android 16`, `API 36` emulator `emulator-5554`).
+- **Xcode on macOS** (required for iOS Simulator and iOS builds; Command Line Tools alone do not include `simctl`).
+- **Node.js 20+** and npm (for Cloud Functions & rules tests under `functions/`).
+- **OpenJDK 21+** (`firebase emulators:exec` requires Java 21 or newer for the Firestore Emulator).
+- **Firebase CLI** (`firebase-tools`).
 
-- Flutter SDK (stable channel).
-- Dart SDK (included with Flutter).
-- Android Studio and Android SDK for Android development.
-- Visual Studio Code or Cursor.
-- Git.
-- Xcode on macOS for iOS development.
+---
 
-Verify your Flutter installation:
+## Getting Started & Local Development
 
-```powershell
-flutter doctor
-```
+1. **Install dependencies**
 
-## Getting Started
-
-Clone the repository:
-
-```powershell
-git clone https://github.com/Sadnan04/TutorTime.git
-cd TutorTime
-```
-
-Install dependencies:
-
-```powershell
+```bash
 flutter pub get
+npm --prefix functions install
 ```
 
-Check available devices:
+2. **Check connected devices & run locally**
 
-```powershell
+```bash
 flutter devices
-```
-
-Run the application:
-
-```powershell
 flutter run
 ```
 
-## iOS Development
+> By default `main.dart` connects directly to live Firebase (`tutortime-dev-1234`) in **Spark-compatible Direct-Firestore mode** after you deploy `firestore.rules` and `firestore.indexes.json` (`firebase deploy --only firestore:rules,firestore:indexes`).
+> - Pass `--dart-define=USE_CLOUD_FUNCTIONS=true` when Cloud Functions are deployed on a Blaze plan.
+> - Pass `--dart-define=USE_FIREBASE_EMULATORS=true` to run against the local Firebase Emulator Suite.
+> - `AppDependencies.local()` is available for deterministic offline/local tests.
 
-The iOS project structure is generated. Building and running on an iOS simulator requires macOS and Xcode.
+3. **Run on Firebase Spark plan using the local Firebase Emulator Suite (Auth `9099`, Functions `5001`, Firestore `8080`, UI `4000`)**
 
-## Development and Verification Commands
+```bash
+# Terminal 1: build Cloud Functions and start all emulators (persisting local data)
+npm --prefix functions run build
+firebase emulators:start --import=./.firebase-emulator-data --export-on-exit
 
-```powershell
-dart format .
-flutter analyze
-flutter test
+# Terminal 2: launch Flutter wired to the local Auth, Firestore, and Functions emulators
+flutter run --dart-define=USE_FIREBASE_EMULATORS=true
 ```
 
-Run all three checks before submitting a pull request.
+> By default `USE_FIREBASE_EMULATORS=true` uses `10.0.2.2` on Android emulators and `127.0.0.1` on iOS/macOS/desktop (override with `--dart-define=FIREBASE_EMULATOR_HOST=<LAN_IP>` for a physical device).
 
-## Development Architecture
+---
 
-The planned architecture separates responsibilities into:
+## Firestore Rules, Indexes & Cloud Functions Deployment
 
-1. Presentation layer â€“ Flutter screens and widgets.
-2. State management â€“ Provider and `ChangeNotifier`.
-3. Repository/service layer â€“ Application data operations.
-4. Backend layer â€“ Firebase Authentication and Cloud Firestore.
+All Cloud Functions live in `functions/src/` and run in region `asia-south1`:
+- `createBooking`
+- `cancelBooking`
+- `rescheduleBooking`
+- `updateBookingOutcome`
 
-Widgets must not access Firestore directly. Database operations should go through repositories or services.
+1. **Authenticate & select Firebase project**
 
-## Git Workflow
+```bash
+firebase login
+firebase use tutortime-dev-1234
+```
 
-- Create a feature branch for each ticket.
-- Implement the ticket scope.
-- Run formatting, analysis and tests.
-- Update ticket progress and verification evidence.
-- Commit changes with meaningful messages.
-- Open a pull request for review.
-- Merge after acceptance criteria are satisfied.
+2. **Deploy Firestore security rules and composite indexes**
 
-## Project Requirements
+```bash
+firebase deploy --only firestore:rules,firestore:indexes
+```
 
-The approved project documentation defines the roles, features, Provider classes, Firestore collections, scheduling rules, booking limits, cancellation rules, real-time streams and edge cases.
+`firestore.indexes.json` defines the two composite indexes required by the live streams:
+- `bookings`: `studentId ASC`, `startAt DESC`
+- `bookings`: `tutorId ASC`, `startAt ASC`
 
-## Current Scope
+3. **Build and deploy Cloud Functions** (requires Firebase Blaze plan for Cloud Functions deployment)
 
-This branch establishes the Flutter foundation for TUT-001. It does not represent a completed TutorTime application.
+```bash
+npm --prefix functions run lint
+npm --prefix functions run build
+firebase deploy --only functions
+```
 
-Subsequent tickets will implement the application features, business logic, Firebase integration, security and final testing.
+---
+
+## Verification Commands
+
+Run formatting, static analysis, Flutter tests, Cloud Functions unit tests, and Firestore security rules emulator tests:
+
+```bash
+dart format .
+flutter analyze --no-pub
+flutter test
+npm --prefix functions run lint
+npm --prefix functions run build
+npm --prefix functions test
+npm --prefix functions run test:rules
+```
+
+If running `test:rules` on macOS with Homebrew OpenJDK 21:
+
+```bash
+JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home \
+PATH="/opt/homebrew/opt/openjdk@21/bin:$PATH" \
+npm --prefix functions run test:rules
+```
+
+Android APK build check:
+
+```bash
+flutter build apk --debug --no-pub
+```
+
+---
+
+## Demo Flow
+
+1. **Tutor Onboarding & Availability:**
+   - Register a **Tutor** account via `RoleSelectionScreen` → `RegistrationScreen` (verify routing to `TutorDashboardScreen`).
+   - Set subjects, biography, and `30`/`60`-minute session duration in **Profile** (`TutorProfileScreen`).
+   - Configure weekly intervals + scheduling `timeZoneId` and optional time off in **Availability** (`AvailabilityScreen`).
+2. **Student Discovery & Transactional Booking:**
+   - Log out (clears providers/streams cleanly) and register/sign in as a **Student**.
+   - Browse or filter tutors by name/subject in **Find Tutors** (`TutorDiscoveryScreen`).
+   - Open `TutorDetailsScreen` → `BookingScreen`, select one of the 14-day timezone-converted slots, add an optional note, and confirm on `BookingReviewScreen` (demonstrating single-submit double-tap guard and conflict handling).
+3. **Live Streams, Cancel & Atomic Reschedule:**
+   - Open **Bookings** (`MyBookingsScreen`) — booked session appears immediately via the Firestore `.snapshots()` stream under **Upcoming**.
+   - Open `BookingDetailsScreen`, atomically **Reschedule session** to another eligible time, and verify event history + cancellation restrictions (`< 2 hours` notice disabled).
+4. **Tutor Schedule & Outcome Finalization:**
+   - Log back in as the **Tutor** and open **Schedule** (`TutorScheduleScreen`) — view Day/Week tabs, student notes (with `'Unknown user'` missing-profile fallback), cancel with mandatory reason, or mark ended sessions `Completed` / `No-show`.
+
+---
+
+## Known Limitations & Unresolved Risks
+
+- **Cloud Functions billing plan & live project deployment:** Cloud Functions (`createBooking`, `cancelBooking`, `rescheduleBooking`, `updateBookingOutcome`) require Firebase Blaze plan activation on the target GCP project before `firebase deploy --only functions`; all transactional paths are currently verified via mocked/unit Firestore stores (`functions/src/__tests__/bookingLogic.test.ts`), while `firestore.rules` is verified against the live Firestore Emulator (`npm --prefix functions run test:rules`).
+- **iOS build verification on current host:** Full Xcode (`xcrun simctl`) is not installed on the current macOS build machine (`CommandLineTools` only), so iOS Simulator builds must be run on a macOS machine with Xcode installed before release.
+- **No payment or push notifications:** Hourly rate is informational only (`tutorNameSnapshot` / `hourlyRateSnapshot` recorded cleanly); notifications and email reminders are out of scope.
+- **Stacked feature PRs pending merge:** Tickets `TUT-002` through `TUT-020` sit on stacked feature branches awaiting sequential PR review and merge into `main`.

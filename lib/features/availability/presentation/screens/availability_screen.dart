@@ -354,7 +354,7 @@ class _AvailabilityScreenState extends State<AvailabilityScreen> {
       });
       provider.clearConflicts();
 
-      _showMessage('Availability saved locally.');
+      _showMessage('Availability saved.');
     } catch (error) {
       if (!mounted) return;
 
@@ -628,7 +628,7 @@ class _AvailabilityScreenState extends State<AvailabilityScreen> {
               ),
               const SizedBox(height: AppSpacing.md),
               Text(
-                'Changes are saved locally for this prototype.',
+                'Your availability updates apply to future bookings.',
                 textAlign: TextAlign.center,
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,

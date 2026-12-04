@@ -270,7 +270,7 @@ test('restricts /students, /tutors, /weekly_availability, and /time_offs by role
   await assertSucceeds(tutor1Db.collection('time_offs').doc('off_1').delete());
 });
 
-test('blocks all client writes to /bookings, /history, /booking_events, and /student_booking_guards and isolates participant reads', async () => {
+test('enforces /bookings, /history, /booked_slots, and /booking_events Spark-mode rules and participant isolation', async () => {
   await seedUser('student_1', {
     name: 'Amina',
     email: 'amina@example.com',
@@ -313,6 +313,14 @@ test('blocks all client writes to /bookings, /history, /booking_events, and /stu
       status: 'upcoming',
       updatedAt: now,
     });
+    await db.collection('booked_slots').doc(bookingId).set({
+      id: bookingId,
+      tutorId: 'tutor_1',
+      startAt,
+      endAt,
+      status: 'upcoming',
+      updatedAt: now,
+    });
     await db
       .collection('bookings')
       .doc(bookingId)
@@ -322,7 +330,16 @@ test('blocks all client writes to /bookings, /history, /booking_events, and /stu
         id: bookingId,
         studentId: 'student_2',
         tutorId: 'tutor_1',
+        subject: 'Algorithms',
+        startAt,
+        endAt,
+        sessionMinutes: 60,
+        tutorNameSnapshot: 'Dr. Nadia',
+        hourlyRateSnapshot: 800,
+        currencySnapshot: 'BDT',
         status: 'cancelled',
+        updatedAt: now,
+        archivedAt: now,
       });
     await db.collection('booking_events').doc('ev_1').set({
       id: 'ev_1',
@@ -368,7 +385,9 @@ test('blocks all client writes to /bookings, /history, /booking_events, and /stu
       .get(),
   );
 
-  // Non-participants cannot read booking, history, or events.
+  // Authenticated non-participants can read non-PII /booked_slots windows,
+  // while still blocked from reading private /bookings, /history, or /booking_events.
+  await assertSucceeds(student2Db.collection('booked_slots').doc(bookingId).get());
   await assertFails(student2Db.collection('bookings').doc(bookingId).get());
   await assertFails(tutor2Db.collection('bookings').doc(bookingId).get());
   await assertFails(
@@ -386,35 +405,116 @@ test('blocks all client writes to /bookings, /history, /booking_events, and /stu
       .get(),
   );
 
-  // Client cannot create, update, or delete bookings, history, or booking_events.
+  // Valid atomic Spark booking creation by student_1 (bookings + booked_slots + booking_events).
+  const newBookingId = 'tutor_1_1780290000000000';
+  const createBatch = student1Db.batch();
+  createBatch.set(student1Db.collection('bookings').doc(newBookingId), {
+    id: newBookingId,
+    studentId: 'student_1',
+    tutorId: 'tutor_1',
+    subject: 'Algorithms',
+    startAt: ts('2026-06-01T05:00:00.000Z'),
+    endAt: ts('2026-06-01T06:00:00.000Z'),
+    sessionMinutes: 60,
+    tutorNameSnapshot: 'Dr. Nadia',
+    hourlyRateSnapshot: 800,
+    currencySnapshot: 'BDT',
+    status: 'upcoming',
+    updatedAt: now,
+  });
+  createBatch.set(student1Db.collection('booked_slots').doc(newBookingId), {
+    id: newBookingId,
+    tutorId: 'tutor_1',
+    startAt: ts('2026-06-01T05:00:00.000Z'),
+    endAt: ts('2026-06-01T06:00:00.000Z'),
+    status: 'upcoming',
+    updatedAt: now,
+  });
+  createBatch.set(student1Db.collection('booking_events').doc('ev_created_new'), {
+    id: 'ev_created_new',
+    bookingId: newBookingId,
+    actorId: 'student_1',
+    eventType: 'bookingCreated',
+    occurredAt: now,
+    reason: null,
+  });
+  await assertSucceeds(createBatch.commit());
+
+  // Valid participant cancellation by student_1 (bookings + booked_slots + event).
+  const cancelBatch = student1Db.batch();
+  cancelBatch.update(student1Db.collection('bookings').doc(bookingId), {
+    status: 'cancelled',
+    updatedAt: now,
+  });
+  cancelBatch.update(student1Db.collection('booked_slots').doc(bookingId), {
+    status: 'cancelled',
+    updatedAt: now,
+  });
+  cancelBatch.set(student1Db.collection('booking_events').doc('ev_cancel_1'), {
+    id: 'ev_cancel_1',
+    bookingId,
+    actorId: 'student_1',
+    eventType: 'bookingCancelled',
+    occurredAt: now,
+    reason: 'Schedule conflict',
+  });
+  await assertSucceeds(cancelBatch.commit());
+
+  // Rebooking a cancelled deterministic slot by student_2 succeeds atomically.
+  const rebookBatch = student2Db.batch();
+  rebookBatch.set(student2Db.collection('bookings').doc(bookingId), {
+    id: bookingId,
+    studentId: 'student_2',
+    tutorId: 'tutor_1',
+    subject: 'Algorithms',
+    startAt,
+    endAt,
+    sessionMinutes: 60,
+    tutorNameSnapshot: 'Dr. Nadia',
+    hourlyRateSnapshot: 800,
+    currencySnapshot: 'BDT',
+    status: 'upcoming',
+    updatedAt: now,
+  });
+  rebookBatch.update(student2Db.collection('booked_slots').doc(bookingId), {
+    status: 'upcoming',
+    updatedAt: now,
+  });
+  rebookBatch.set(student2Db.collection('booking_events').doc('ev_rebook_2'), {
+    id: 'ev_rebook_2',
+    bookingId,
+    actorId: 'student_2',
+    eventType: 'bookingCreated',
+    occurredAt: now,
+    reason: null,
+  });
+  await assertSucceeds(rebookBatch.commit());
+
+  // Non-participants, impersonators, invalid status transitions, and deletes fail.
   await assertFails(
-    student1Db.collection('bookings').doc('tutor_1_bypass').set({
-      id: 'tutor_1_bypass',
-      studentId: 'student_1',
+    student1Db.collection('bookings').doc('tutor_1_impersonate').set({
+      id: 'tutor_1_impersonate',
+      studentId: 'student_2',
       tutorId: 'tutor_1',
+      subject: 'Algorithms',
+      startAt: ts('2026-06-02T03:00:00.000Z'),
+      endAt: ts('2026-06-02T04:00:00.000Z'),
+      sessionMinutes: 60,
+      tutorNameSnapshot: 'Dr. Nadia',
+      hourlyRateSnapshot: 800,
+      currencySnapshot: 'BDT',
       status: 'upcoming',
+      updatedAt: now,
     }),
   );
   await assertFails(
-    student1Db.collection('bookings').doc(bookingId).update({
-      status: 'cancelled',
-    }),
-  );
-  await assertFails(
-    tutor1Db.collection('bookings').doc(bookingId).update({
+    student2Db.collection('bookings').doc(bookingId).update({
       status: 'completed',
+      updatedAt: now,
     }),
   );
   await assertFails(tutor1Db.collection('bookings').doc(bookingId).delete());
-  await assertFails(
-    student1Db.collection('booking_events').doc('ev_fake').set({
-      id: 'ev_fake',
-      bookingId,
-      actorId: 'student_1',
-      eventType: 'bookingCancelled',
-      occurredAt: now,
-    }),
-  );
+  await assertFails(tutor1Db.collection('booked_slots').doc(bookingId).delete());
   await assertFails(
     tutor1Db.collection('booking_events').doc('ev_1').update({
       reason: 'Tampered',
@@ -422,7 +522,7 @@ test('blocks all client writes to /bookings, /history, /booking_events, and /stu
   );
   await assertFails(tutor1Db.collection('booking_events').doc('ev_1').delete());
 
-  // Student booking guard documents are completely inaccessible to clients.
+  // Student booking guard documents remain completely inaccessible to clients.
   await assertFails(
     student1Db.collection('student_booking_guards').doc('student_1').get(),
   );

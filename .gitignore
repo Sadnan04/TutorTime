@@ -47,6 +47,10 @@ app.*.map.json
 # Widget Preview related
 .widget_preview/
 
-# Firebase Cloud Functions
+# Firebase Cloud Functions & Emulator Suite
 functions/node_modules/
 functions/lib/
+.firebase/
+.firebase-emulator-data/
+firebase-debug*.log
+firestore-debug.log

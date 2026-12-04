@@ -2,6 +2,7 @@ import 'package:firebase_core/firebase_core.dart';
 
 import '../../firebase_options.dart';
 import 'firebase_clients.dart';
+import 'firebase_emulator_config.dart';
 
 typedef FirebaseAppInitializer = Future<FirebaseApp> Function({
   String? name,
@@ -10,6 +11,10 @@ typedef FirebaseAppInitializer = Future<FirebaseApp> Function({
 typedef FirebaseAppsProvider = List<FirebaseApp> Function();
 typedef FirebaseOptionsResolver = FirebaseOptions Function();
 typedef FirebaseClientsFactory = FirebaseClients Function(FirebaseApp app);
+typedef FirebaseEmulatorConnector = Future<void> Function(
+  FirebaseClients clients,
+  FirebaseEmulatorConfig config,
+);
 
 /// Error thrown when Firebase initialization fails at application startup.
 class FirebaseInitializationException implements Exception {
@@ -29,16 +34,40 @@ class FirebaseBootstrap {
     FirebaseAppsProvider? appsProvider,
     FirebaseOptionsResolver? optionsResolver,
     FirebaseClientsFactory? clientsFactory,
+    FirebaseEmulatorConfig? emulatorConfig,
+    FirebaseEmulatorConnector? emulatorConnector,
   }) : _initializeApp = initializeApp ?? Firebase.initializeApp,
        _appsProvider = appsProvider ?? (() => Firebase.apps),
        _optionsResolver =
            optionsResolver ?? (() => DefaultFirebaseOptions.currentPlatform),
-       _clientsFactory = clientsFactory ?? FirebaseClients.fromApp;
+       _clientsFactory = clientsFactory ?? FirebaseClients.fromApp,
+       _emulatorConfig =
+           emulatorConfig ?? FirebaseEmulatorConfig.fromEnvironment(),
+       _emulatorConnector = emulatorConnector ?? _defaultEmulatorConnector;
+
+  static final Set<String> _configuredEmulatorKeys = <String>{};
 
   final FirebaseAppInitializer _initializeApp;
   final FirebaseAppsProvider _appsProvider;
   final FirebaseOptionsResolver _optionsResolver;
   final FirebaseClientsFactory _clientsFactory;
+  final FirebaseEmulatorConfig _emulatorConfig;
+  final FirebaseEmulatorConnector _emulatorConnector;
+
+  static Future<void> _defaultEmulatorConnector(
+    FirebaseClients clients,
+    FirebaseEmulatorConfig config,
+  ) async {
+    final host = config.resolveHost();
+    final key =
+        '${clients.app.name}@$host:${config.authPort}:${config.firestorePort}';
+    if (_configuredEmulatorKeys.contains(key)) {
+      return;
+    }
+    await clients.auth.useAuthEmulator(host, config.authPort);
+    clients.firestore.useFirestoreEmulator(host, config.firestorePort);
+    _configuredEmulatorKeys.add(key);
+  }
 
   /// Initializes the default Firebase app if needed and returns SDK clients.
   Future<FirebaseClients> initialize() async {
@@ -46,7 +75,20 @@ class FirebaseBootstrap {
       final existingDefault = _findDefaultApp();
       final app =
           existingDefault ?? await _initializeApp(options: _optionsResolver());
-      return _clientsFactory(app);
+      final clients = _clientsFactory(app);
+      if (!_emulatorConfig.enabled) {
+        return clients;
+      }
+
+      await _emulatorConnector(clients, _emulatorConfig);
+      return FirebaseClients(
+        app: clients.app,
+        auth: clients.auth,
+        firestore: clients.firestore,
+        functionsEmulatorOrigin:
+            clients.functionsEmulatorOrigin ??
+            _emulatorConfig.functionsOrigin(),
+      );
     } on FirebaseInitializationException {
       rethrow;
     } on UnsupportedError catch (error) {

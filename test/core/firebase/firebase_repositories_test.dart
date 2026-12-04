@@ -1151,5 +1151,38 @@ void main() {
 
       await sub.cancel();
     });
+
+    test('persists booked_slots mirror and falls back on permission-denied booking reads', () async {
+      await repository.saveChanges(
+        bookings: [booking1],
+        events: [createdEvent],
+      );
+
+      final slotMirrors = firestore.collectionData(
+        FirestoreCollections.bookedSlots,
+      );
+      expect(slotMirrors.containsKey(booking1.id), isTrue);
+      expect(slotMirrors[booking1.id]?['status'], 'upcoming');
+      expect(slotMirrors[booking1.id]?.containsKey('studentId'), isFalse);
+
+      firestore.nextError = FirebaseException(
+        plugin: 'cloud_firestore',
+        code: 'permission-denied',
+        message: 'Simulated participant restriction on /bookings',
+      );
+      final slotOnlyList = await repository.getBookingsForTutor('tutor-1');
+      expect(slotOnlyList, hasLength(1));
+      expect(slotOnlyList.single.startAt, booking1.startAt.toUtc());
+      expect(slotOnlyList.single.status, BookingStatus.upcoming);
+
+      firestore.nextError = FirebaseException(
+        plugin: 'cloud_firestore',
+        code: 'permission-denied',
+        message: 'Simulated participant restriction on /bookings',
+      );
+      final slotOnlyDoc = await repository.getBookingById(booking1.id);
+      expect(slotOnlyDoc, isNotNull);
+      expect(slotOnlyDoc?.startAt, booking1.startAt.toUtc());
+    });
   });
 }

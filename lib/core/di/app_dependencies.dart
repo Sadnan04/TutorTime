@@ -174,6 +174,15 @@ class AppDependencies {
       availabilityRepository: repositories.availability,
       tutorRepository: repositories.tutor,
       tutorNames: tutorNames,
+      tutorNameLookup: tutorRepository is FirebaseTutorRepository
+          ? (tutorId) async {
+              final users = await tutorRepository.getTutorUsersByIds([tutorId]);
+              final resolved = users[tutorId]?.name.trim();
+              return (resolved == null || resolved.isEmpty)
+                  ? 'Unknown user'
+                  : resolved;
+            }
+          : null,
       trustedGateway: trustedBookingGateway,
       slotGenerationService: slots,
       clock: bookingClock,
@@ -229,12 +238,21 @@ class AppDependencies {
       queryLimit: queryLimit,
     );
 
+    const useCloudFunctions = bool.fromEnvironment('USE_CLOUD_FUNCTIONS');
+    final resolvedGateway =
+        trustedBookingGateway ??
+        ((useCloudFunctions || clients.functionsEmulatorOrigin != null)
+            ? FirebaseTrustedBookingGateway(
+                app: clients.app,
+                auth: clients.auth,
+                emulatorOrigin: clients.functionsEmulatorOrigin,
+              )
+            : null);
+
     return AppDependencies.fromRepositories(
       repositories: repositories,
       firebaseClients: clients,
-      trustedBookingGateway:
-          trustedBookingGateway ??
-          FirebaseTrustedBookingGateway(app: clients.app, auth: clients.auth),
+      trustedBookingGateway: resolvedGateway,
       discoveryUsers: discoveryUsers,
       tutorNames: tutorNames,
       slotGenerationService: slotGenerationService,

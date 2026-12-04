@@ -226,7 +226,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Booking confirmed'), findsOneWidget);
-    expect(find.text('Your booking has been saved locally.'), findsOneWidget);
+    expect(find.text('Your booking has been saved.'), findsOneWidget);
     expect(find.textContaining('Booking ID:'), findsOneWidget);
 
     final savedBookings = await bookingRepository.getBookingsForStudent(
