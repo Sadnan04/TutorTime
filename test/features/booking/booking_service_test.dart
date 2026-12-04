@@ -629,5 +629,25 @@ void main() {
       expect(gateway.lastOutcomeStatus, BookingStatus.noShow);
       expect(gateway.lastReason, 'Student absent');
     });
+
+    test('resolves tutor name dynamically via tutorNameLookup when tutorNames is empty', () async {
+      final dynamicService = BookingService(
+        bookingRepository: fixture.bookingRepository,
+        availabilityRepository: fixture.availabilityRepository,
+        tutorRepository: fixture.tutorRepository,
+        tutorNames: const {},
+        tutorNameLookup: (tutorId) async =>
+            tutorId == 'tutor-1' ? 'Dr. Dynamic Tutor' : null,
+        clock: () => fixture.now,
+      );
+
+      final created = await dynamicService.createBooking(
+        studentId: 'student-1',
+        tutorId: 'tutor-1',
+        startAt: fixture.firstSlot,
+      );
+
+      expect(created.tutorNameSnapshot, 'Dr. Dynamic Tutor');
+    });
   });
 }

@@ -54,41 +54,49 @@ rules_version = '2';
 //   - reason: string | null (optional, <= 300 chars when non-null)
 //   - updatedAt: timestamp (required)
 //
-// Collection: bookings (Admin SDK / Cloud Functions writes only)
+// Collection: bookings
 // Document ID: {bookingId} (deterministic '{tutorId}_{utcStartMillis}')
 // Fields:
-//   - id: string
-//   - studentId: string
-//   - tutorId: string
-//   - subject: string
-//   - startAt: timestamp
-//   - endAt: timestamp
-//   - sessionMinutes: int
-//   - tutorNameSnapshot: string
-//   - hourlyRateSnapshot: number
-//   - currencySnapshot: string
-//   - status: string
-//   - note: string | null (optional)
-//   - cancellationReason: string | null (optional)
-//   - cancelledBy: string | null (optional)
-//   - updatedAt: timestamp
+//   - id: string (required, immutable, == bookingId, 1..160 chars)
+//   - studentId: string (required, immutable except on cancelled-slot rebook, 1..128 chars, != tutorId)
+//   - tutorId: string (required, immutable, 1..128 chars)
+//   - subject: string (required, immutable except on rebook, 1..120 chars)
+//   - startAt: timestamp (required, immutable)
+//   - endAt: timestamp (required, immutable, > startAt)
+//   - sessionMinutes: int (required, immutable except on rebook, 30 | 60)
+//   - tutorNameSnapshot: string (required, immutable except on rebook, 1..120 chars)
+//   - hourlyRateSnapshot: number (required, immutable except on rebook, >= 0)
+//   - currencySnapshot: string (required, immutable except on rebook, 1..10 chars)
+//   - status: string (required, 'upcoming' | 'cancelled' | 'completed' | 'noShow')
+//   - note: string | null (optional, immutable except on rebook, <= 500 chars when non-null)
+//   - updatedAt: timestamp (required)
 //
-// Subcollection: bookings/{bookingId}/history (Admin SDK / Cloud Functions writes only)
+// Subcollection: bookings/{bookingId}/history
 // Document ID: {historyId}
-// Fields: Archived snapshot of prior booking document + archivedAt, archivedOrder
+// Fields:
+//   - Archived snapshot of prior booking document (including optional legacy cancellationReason, cancelledBy)
+//   - archivedAt: timestamp (required)
+//   - archivedOrder: int (optional, >= 0)
 //
-// Collection: booking_events (Admin SDK / Cloud Functions writes only)
+// Collection: booked_slots
+// Document ID: {slotId} (== matching bookingId '{tutorId}_{utcStartMillis}')
+// Fields (privacy-preserving occupied slot windows, no student PII):
+//   - id: string (required, immutable, == slotId, 1..160 chars)
+//   - tutorId: string (required, immutable, 1..128 chars)
+//   - startAt: timestamp (required, immutable)
+//   - endAt: timestamp (required, immutable, > startAt)
+//   - status: string (required, 'upcoming' | 'cancelled' | 'completed' | 'noShow')
+//   - updatedAt: timestamp (required)
+//
+// Collection: booking_events
 // Document ID: {eventId}
 // Fields:
-//   - id: string
-//   - bookingId: string
-//   - actorId: string
-//   - eventType: string
-//   - lifecycleAction: string
-//   - rebooked: bool
-//   - occurredAt: timestamp
-//   - serverTimestamp: timestamp
-//   - reason: string | null
+//   - id: string (required, == eventId, 1..160 chars)
+//   - bookingId: string (required, 1..160 chars)
+//   - actorId: string (required, == request.auth.uid, 1..128 chars)
+//   - eventType: string (required, 'bookingCreated' | 'bookingCancelled' | 'bookingRescheduled' | 'bookingCompleted' | 'bookingNoShow')
+//   - occurredAt: timestamp (required)
+//   - reason: string | null (optional, <= 500 chars when non-null)
 //
 // Collection: student_booking_guards (Backend transaction coordination only)
 // Document ID: {studentId}
@@ -331,6 +339,220 @@ service cloud.firestore {
              data.updatedAt is timestamp;
     }
 
+    function isValidBooking(data, bookingId) {
+      return hasOnlyAllowedFields([
+               'id',
+               'studentId',
+               'tutorId',
+               'subject',
+               'startAt',
+               'endAt',
+               'sessionMinutes',
+               'tutorNameSnapshot',
+               'hourlyRateSnapshot',
+               'currencySnapshot',
+               'status',
+               'note',
+               'updatedAt'
+             ]) &&
+             hasRequiredFields([
+               'id',
+               'studentId',
+               'tutorId',
+               'subject',
+               'startAt',
+               'endAt',
+               'sessionMinutes',
+               'tutorNameSnapshot',
+               'hourlyRateSnapshot',
+               'currencySnapshot',
+               'status',
+               'updatedAt'
+             ]) &&
+             data.id is string &&
+             data.id == bookingId &&
+             data.id.size() >= 1 &&
+             data.id.size() <= 160 &&
+             data.studentId is string &&
+             data.studentId.size() >= 1 &&
+             data.studentId.size() <= 128 &&
+             data.tutorId is string &&
+             data.tutorId.size() >= 1 &&
+             data.tutorId.size() <= 128 &&
+             data.studentId != data.tutorId &&
+             data.subject is string &&
+             data.subject.size() >= 1 &&
+             data.subject.size() <= 120 &&
+             data.startAt is timestamp &&
+             data.endAt is timestamp &&
+             data.endAt > data.startAt &&
+             data.sessionMinutes is int &&
+             data.sessionMinutes in [30, 60] &&
+             data.tutorNameSnapshot is string &&
+             data.tutorNameSnapshot.size() >= 1 &&
+             data.tutorNameSnapshot.size() <= 120 &&
+             data.hourlyRateSnapshot is number &&
+             data.hourlyRateSnapshot >= 0 &&
+             data.currencySnapshot is string &&
+             data.currencySnapshot.size() >= 1 &&
+             data.currencySnapshot.size() <= 10 &&
+             data.status in ['upcoming', 'cancelled', 'completed', 'noShow'] &&
+             (!('note' in data) ||
+              data.note == null ||
+              (data.note is string && data.note.size() <= 500)) &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidBookingHistory(data, bookingId) {
+      return hasOnlyAllowedFields([
+               'id',
+               'studentId',
+               'tutorId',
+               'subject',
+               'startAt',
+               'endAt',
+               'sessionMinutes',
+               'tutorNameSnapshot',
+               'hourlyRateSnapshot',
+               'currencySnapshot',
+               'status',
+               'note',
+               'cancellationReason',
+               'cancelledBy',
+               'updatedAt',
+               'archivedAt',
+               'archivedOrder'
+             ]) &&
+             hasRequiredFields([
+               'id',
+               'studentId',
+               'tutorId',
+               'subject',
+               'startAt',
+               'endAt',
+               'sessionMinutes',
+               'tutorNameSnapshot',
+               'hourlyRateSnapshot',
+               'currencySnapshot',
+               'status',
+               'updatedAt',
+               'archivedAt'
+             ]) &&
+             data.id is string &&
+             data.id == bookingId &&
+             data.id.size() >= 1 &&
+             data.id.size() <= 160 &&
+             data.studentId is string &&
+             data.studentId.size() >= 1 &&
+             data.studentId.size() <= 128 &&
+             data.tutorId is string &&
+             data.tutorId.size() >= 1 &&
+             data.tutorId.size() <= 128 &&
+             data.studentId != data.tutorId &&
+             data.subject is string &&
+             data.subject.size() >= 1 &&
+             data.subject.size() <= 120 &&
+             data.startAt is timestamp &&
+             data.endAt is timestamp &&
+             data.endAt > data.startAt &&
+             data.sessionMinutes is int &&
+             data.sessionMinutes in [30, 60] &&
+             data.tutorNameSnapshot is string &&
+             data.tutorNameSnapshot.size() >= 1 &&
+             data.tutorNameSnapshot.size() <= 120 &&
+             data.hourlyRateSnapshot is number &&
+             data.hourlyRateSnapshot >= 0 &&
+             data.currencySnapshot is string &&
+             data.currencySnapshot.size() >= 1 &&
+             data.currencySnapshot.size() <= 10 &&
+             data.status in ['upcoming', 'cancelled', 'completed', 'noShow'] &&
+             (!('note' in data) ||
+              data.note == null ||
+              (data.note is string && data.note.size() <= 500)) &&
+             (!('cancellationReason' in data) ||
+              data.cancellationReason == null ||
+              (data.cancellationReason is string &&
+               data.cancellationReason.size() <= 500)) &&
+             (!('cancelledBy' in data) ||
+              data.cancelledBy == null ||
+              (data.cancelledBy is string && data.cancelledBy.size() <= 128)) &&
+             data.updatedAt is timestamp &&
+             data.archivedAt is timestamp &&
+             (!('archivedOrder' in data) ||
+              (data.archivedOrder is int && data.archivedOrder >= 0));
+    }
+
+    function isValidBookedSlot(data, slotId) {
+      return hasOnlyAllowedFields([
+               'id',
+               'tutorId',
+               'startAt',
+               'endAt',
+               'status',
+               'updatedAt'
+             ]) &&
+             hasRequiredFields([
+               'id',
+               'tutorId',
+               'startAt',
+               'endAt',
+               'status',
+               'updatedAt'
+             ]) &&
+             data.id is string &&
+             data.id == slotId &&
+             data.id.size() >= 1 &&
+             data.id.size() <= 160 &&
+             data.tutorId is string &&
+             data.tutorId.size() >= 1 &&
+             data.tutorId.size() <= 128 &&
+             data.startAt is timestamp &&
+             data.endAt is timestamp &&
+             data.endAt > data.startAt &&
+             data.status in ['upcoming', 'cancelled', 'completed', 'noShow'] &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidBookingEvent(data, eventId) {
+      return hasOnlyAllowedFields([
+               'id',
+               'bookingId',
+               'actorId',
+               'eventType',
+               'occurredAt',
+               'reason'
+             ]) &&
+             hasRequiredFields([
+               'id',
+               'bookingId',
+               'actorId',
+               'eventType',
+               'occurredAt'
+             ]) &&
+             data.id is string &&
+             data.id == eventId &&
+             data.id.size() >= 1 &&
+             data.id.size() <= 160 &&
+             data.bookingId is string &&
+             data.bookingId.size() >= 1 &&
+             data.bookingId.size() <= 160 &&
+             data.actorId is string &&
+             data.actorId == request.auth.uid &&
+             data.actorId.size() >= 1 &&
+             data.actorId.size() <= 128 &&
+             data.eventType in [
+               'bookingCreated',
+               'bookingCancelled',
+               'bookingRescheduled',
+               'bookingCompleted',
+               'bookingNoShow'
+             ] &&
+             data.occurredAt is timestamp &&
+             (!('reason' in data) ||
+              data.reason == null ||
+              (data.reason is string && data.reason.size() <= 500));
+    }
+
     // =========================================================================
     // Collection Rules
     // =========================================================================
@@ -417,32 +639,117 @@ service cloud.firestore {
 
     // 6. /bookings/{bookingId} and /bookings/{bookingId}/history/{historyId}
     // - Readable only by the booking's student or tutor participant.
-    // - All client writes strictly forbidden (managed exclusively by Cloud Functions Admin SDK).
+    // - Direct client writes strictly validated for Spark-plan booking lifecycle
+    //   transitions and cancelled-slot rebooking; deletes always forbidden.
     match /bookings/{bookingId} {
       allow read: if isBookingParticipant(resource.data);
-      allow create, update, delete: if false;
+      allow create: if isStudent() &&
+                       request.resource.data.studentId == request.auth.uid &&
+                       request.resource.data.tutorId != request.auth.uid &&
+                       request.resource.data.status == 'upcoming' &&
+                       isValidBooking(request.resource.data, bookingId);
+      allow update: if (isBookingParticipant(resource.data) &&
+                        resource.data.status == 'upcoming' &&
+                        isValidBooking(request.resource.data, bookingId) &&
+                        areImmutableFieldsUnchanged([
+                          'id',
+                          'studentId',
+                          'tutorId',
+                          'subject',
+                          'startAt',
+                          'endAt',
+                          'sessionMinutes',
+                          'tutorNameSnapshot',
+                          'hourlyRateSnapshot',
+                          'currencySnapshot',
+                          'note'
+                        ]) &&
+                        ((request.auth.uid == resource.data.studentId &&
+                          request.resource.data.status == 'cancelled') ||
+                         (request.auth.uid == resource.data.tutorId &&
+                          request.resource.data.status in [
+                            'cancelled',
+                            'completed',
+                            'noShow'
+                          ]))) ||
+                       (isStudent() &&
+                        resource.data.status == 'cancelled' &&
+                        request.resource.data.studentId == request.auth.uid &&
+                        request.resource.data.tutorId == resource.data.tutorId &&
+                        request.resource.data.startAt == resource.data.startAt &&
+                        request.resource.data.endAt == resource.data.endAt &&
+                        request.resource.data.status == 'upcoming' &&
+                        isValidBooking(request.resource.data, bookingId));
+      allow delete: if false;
 
       match /history/{historyId} {
         allow read: if isParentBookingParticipant(bookingId);
-        allow create, update, delete: if false;
+        allow create: if isValidBookingHistory(request.resource.data, bookingId) &&
+                         ((isAuthenticated() &&
+                           parentBookingExists(bookingId) &&
+                           get(/databases/$(database)/documents/bookings/$(bookingId)).data.status == 'cancelled' &&
+                           existsAfter(/databases/$(database)/documents/bookings/$(bookingId)) &&
+                           getAfter(/databases/$(database)/documents/bookings/$(bookingId)).data.studentId == request.auth.uid &&
+                           getAfter(/databases/$(database)/documents/bookings/$(bookingId)).data.status == 'upcoming' &&
+                           request.resource.data.status == 'cancelled') ||
+                          isParentBookingParticipant(bookingId));
+        allow update, delete: if false;
       }
     }
 
-    // 7. /booking_events/{eventId}
-    // - Readable only by participants of the referenced booking.
-    // - Immutable audit trail written exclusively by Cloud Functions Admin SDK.
-    match /booking_events/{eventId} {
-      allow read: if isParentBookingParticipant(resource.data.bookingId);
-      allow create, update, delete: if false;
+    // 7. /booked_slots/{slotId}
+    // - Privacy-preserving occupied slot windows readable by signed-in users
+    //   for 14-day slot generation without exposing booking PII.
+    // - Must stay synchronized with the corresponding /bookings/{slotId} doc
+    //   written in the same atomic batch/transaction by a booking participant.
+    match /booked_slots/{slotId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() &&
+                       isValidBookedSlot(request.resource.data, slotId) &&
+                       existsAfter(/databases/$(database)/documents/bookings/$(slotId)) &&
+                       isBookingParticipant(
+                         getAfter(/databases/$(database)/documents/bookings/$(slotId)).data
+                       ) &&
+                       getAfter(/databases/$(database)/documents/bookings/$(slotId)).data.tutorId == request.resource.data.tutorId &&
+                       getAfter(/databases/$(database)/documents/bookings/$(slotId)).data.status == request.resource.data.status &&
+                       getAfter(/databases/$(database)/documents/bookings/$(slotId)).data.startAt == request.resource.data.startAt &&
+                       getAfter(/databases/$(database)/documents/bookings/$(slotId)).data.endAt == request.resource.data.endAt;
+      allow update: if isAuthenticated() &&
+                       isValidBookedSlot(request.resource.data, slotId) &&
+                       areImmutableFieldsUnchanged(['id', 'tutorId', 'startAt', 'endAt']) &&
+                       existsAfter(/databases/$(database)/documents/bookings/$(slotId)) &&
+                       isBookingParticipant(
+                         getAfter(/databases/$(database)/documents/bookings/$(slotId)).data
+                       ) &&
+                       getAfter(/databases/$(database)/documents/bookings/$(slotId)).data.tutorId == request.resource.data.tutorId &&
+                       getAfter(/databases/$(database)/documents/bookings/$(slotId)).data.status == request.resource.data.status &&
+                       getAfter(/databases/$(database)/documents/bookings/$(slotId)).data.startAt == request.resource.data.startAt &&
+                       getAfter(/databases/$(database)/documents/bookings/$(slotId)).data.endAt == request.resource.data.endAt;
+      allow delete: if false;
     }
 
-    // 8. /student_booking_guards/{studentId}
+    // 8. /booking_events/{eventId}
+    // - Readable only by participants of the referenced booking.
+    // - Append-only audit trail created by booking participants in sync with
+    //   the referenced /bookings/{bookingId} document.
+    match /booking_events/{eventId} {
+      allow read: if isParentBookingParticipant(resource.data.bookingId);
+      allow create: if isAuthenticated() &&
+                       isValidBookingEvent(request.resource.data, eventId) &&
+                       existsAfter(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)) &&
+                       isBookingParticipant(
+                         getAfter(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data
+                       );
+      allow update, delete: if false;
+    }
+
+    // 9. /student_booking_guards/{studentId}
     // - Backend transaction coordination only; no client access.
     match /student_booking_guards/{studentId} {
       allow read, write: if false;
     }
 
-    // 9. Default Deny Catch-All
+    // 10. Default Deny Catch-All
     match /{document=**} {
       allow read, write: if false;
     }

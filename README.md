@@ -59,14 +59,23 @@ flutter devices
 flutter run
 ```
 
-> By default `main.dart` bootstraps `FirebaseBootstrap` (`tutortime-dev-1234` configured via `firebase.json`, `android/app/google-services.json`, and `ios/Runner/GoogleService-Info.plist`). `AppDependencies.local()` is also available for deterministic offline/local tests.
+> By default `main.dart` connects directly to live Firebase (`tutortime-dev-1234`) in **Spark-compatible Direct-Firestore mode** after you deploy `firestore.rules` and `firestore.indexes.json` (`firebase deploy --only firestore:rules,firestore:indexes`).
+> - Pass `--dart-define=USE_CLOUD_FUNCTIONS=true` when Cloud Functions are deployed on a Blaze plan.
+> - Pass `--dart-define=USE_FIREBASE_EMULATORS=true` to run against the local Firebase Emulator Suite.
+> - `AppDependencies.local()` is available for deterministic offline/local tests.
 
-3. **Run local Firebase Emulators (Auth `9099`, Functions `5001`, Firestore `8080`, UI `4000`)**
+3. **Run on Firebase Spark plan using the local Firebase Emulator Suite (Auth `9099`, Functions `5001`, Firestore `8080`, UI `4000`)**
 
 ```bash
+# Terminal 1: build Cloud Functions and start all emulators (persisting local data)
 npm --prefix functions run build
-firebase emulators:start
+firebase emulators:start --import=./.firebase-emulator-data --export-on-exit
+
+# Terminal 2: launch Flutter wired to the local Auth, Firestore, and Functions emulators
+flutter run --dart-define=USE_FIREBASE_EMULATORS=true
 ```
+
+> By default `USE_FIREBASE_EMULATORS=true` uses `10.0.2.2` on Android emulators and `127.0.0.1` on iOS/macOS/desktop (override with `--dart-define=FIREBASE_EMULATOR_HOST=<LAN_IP>` for a physical device).
 
 ---
 

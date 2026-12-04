@@ -25,6 +25,14 @@ import 'package:tutortime/main.dart';
 class _FakeFirebaseApp extends Fake implements FirebaseApp {
   @override
   String get name => defaultFirebaseAppName;
+
+  @override
+  FirebaseOptions get options => const FirebaseOptions(
+    apiKey: 'test-key',
+    appId: '1:000:android:test',
+    messagingSenderId: '000',
+    projectId: 'tutortime-dev-1234',
+  );
 }
 
 class _FakeFirebaseAuth extends Fake implements FirebaseAuth {}
@@ -111,6 +119,18 @@ void main() {
         final app = buildFirebaseTutorTimeApp(firebaseClients: clients);
         expect(app, isA<TutorTimeApp>());
         expect(app.firebaseClients, same(clients));
+
+        final emulatorClients = FirebaseClients(
+          app: _FakeFirebaseApp(),
+          auth: _FakeFirebaseAuth(),
+          firestore: _FakeFirebaseFirestore(),
+          functionsEmulatorOrigin: 'http://10.0.2.2:5001',
+        );
+        final emulatorDeps = AppDependencies.firebase(emulatorClients);
+        expect(
+          emulatorDeps.firebaseClients?.functionsEmulatorOrigin,
+          'http://10.0.2.2:5001',
+        );
       },
     );
 

@@ -1,9 +1,11 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tutortime/core/firebase/firebase_bootstrap.dart';
 import 'package:tutortime/core/firebase/firebase_clients.dart';
+import 'package:tutortime/core/firebase/firebase_emulator_config.dart';
 
 class _FakeFirebaseApp extends Fake implements FirebaseApp {
   _FakeFirebaseApp(this.name);
@@ -170,5 +172,94 @@ void main() {
         throwsA(isA<FirebaseInitializationException>()),
       );
     });
+
+    test('connects Auth, Firestore, and Cloud Functions to local emulators when enabled', () async {
+      final createdApp = _FakeFirebaseApp(defaultFirebaseAppName);
+      var connectorCalls = 0;
+
+      const config = FirebaseEmulatorConfig(
+        enabled: true,
+        authPort: 9099,
+        firestorePort: 8080,
+        functionsPort: 5001,
+      );
+      expect(
+        config.resolveHost(platform: TargetPlatform.android, isWeb: false),
+        '10.0.2.2',
+      );
+      expect(
+        config.resolveHost(platform: TargetPlatform.iOS, isWeb: false),
+        '127.0.0.1',
+      );
+      expect(
+        const FirebaseEmulatorConfig(
+          enabled: true,
+          host: '192.168.1.50',
+        ).functionsOrigin(platform: TargetPlatform.android, isWeb: false),
+        'http://192.168.1.50:5001',
+      );
+
+      final bootstrap = FirebaseBootstrap(
+        appsProvider: () => const [],
+        optionsResolver: () => _testOptions,
+        initializeApp: ({String? name, FirebaseOptions? options}) async =>
+            createdApp,
+        clientsFactory: _fakeClients,
+        emulatorConfig: config,
+        emulatorConnector: (clients, resolvedConfig) async {
+          connectorCalls++;
+        },
+      );
+
+      final clients = await bootstrap.initialize();
+      expect(connectorCalls, 1);
+      expect(clients.functionsEmulatorOrigin, isNotNull);
+    });
+
+    test(
+      'connects Auth, Firestore, and Cloud Functions to local emulators when enabled',
+      () async {
+        final createdApp = _FakeFirebaseApp(defaultFirebaseAppName);
+        var connectorCalls = 0;
+
+        const config = FirebaseEmulatorConfig(
+          enabled: true,
+          authPort: 9099,
+          firestorePort: 8080,
+          functionsPort: 5001,
+        );
+        expect(
+          config.resolveHost(platform: TargetPlatform.android, isWeb: false),
+          '10.0.2.2',
+        );
+        expect(
+          config.resolveHost(platform: TargetPlatform.iOS, isWeb: false),
+          '127.0.0.1',
+        );
+        expect(
+          const FirebaseEmulatorConfig(
+            enabled: true,
+            host: '192.168.1.50',
+          ).functionsOrigin(platform: TargetPlatform.android, isWeb: false),
+          'http://192.168.1.50:5001',
+        );
+
+        final bootstrap = FirebaseBootstrap(
+          appsProvider: () => const [],
+          optionsResolver: () => _testOptions,
+          initializeApp: ({String? name, FirebaseOptions? options}) async =>
+              createdApp,
+          clientsFactory: _fakeClients,
+          emulatorConfig: config,
+          emulatorConnector: (clients, resolvedConfig) async {
+            connectorCalls++;
+          },
+        );
+
+        final clients = await bootstrap.initialize();
+        expect(connectorCalls, 1);
+        expect(clients.functionsEmulatorOrigin, isNotNull);
+      },
+    );
   });
 }
