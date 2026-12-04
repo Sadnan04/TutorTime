@@ -44,17 +44,16 @@ class DashboardPlaceholder extends StatelessWidget {
               child: Column(
                 children: [
                   Icon(
-                    Icons.construction_rounded,
+                    Icons.explore_outlined,
                     color: theme.colorScheme.secondary,
                     size: 32,
                   ),
                   const SizedBox(height: AppSpacing.sm),
-                  Text('Coming Soon', style: theme.textTheme.titleMedium),
+                  Text('Quick Start', style: theme.textTheme.titleMedium),
                   const SizedBox(height: AppSpacing.xs),
                   Text(
-                    'This section is a prototype placeholder. '
-                    'Its full functionality will be added in a later '
-                    'development task.',
+                    'Use the tabs below to manage your sessions, schedule, '
+                    'and profile.',
                     textAlign: TextAlign.center,
                     style: theme.textTheme.bodyMedium,
                   ),

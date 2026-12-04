@@ -129,7 +129,7 @@ void main() {
     await tester.tap(find.text('Save availability'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Availability saved locally.'), findsOneWidget);
+    expect(find.text('Availability saved.'), findsOneWidget);
   });
 
   testWidgets('cancel displays discarded changes confirmation', (tester) async {
@@ -361,7 +361,7 @@ void main() {
       await tester.tap(find.text('Save availability'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Availability saved locally.'), findsOneWidget);
+      expect(find.text('Availability saved.'), findsOneWidget);
     },
   );
 }

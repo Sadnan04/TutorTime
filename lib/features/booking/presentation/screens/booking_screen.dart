@@ -225,7 +225,7 @@ class _BookingScreenState extends State<BookingScreen> {
                     ),
                     const SizedBox(height: AppSpacing.xs),
                     Text(
-                      'Payment is not handled in this local prototype.',
+                      'Payment is not handled in this application.',
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: colors.onSurfaceVariant,
                       ),

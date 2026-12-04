@@ -131,7 +131,7 @@ class _BookingReviewScreenState extends State<BookingReviewScreen> {
                       ),
                       const SizedBox(height: AppSpacing.sm),
                       const Text(
-                        'Your booking has been saved locally.',
+                        'Your booking has been saved.',
                         textAlign: TextAlign.center,
                       ),
                       const SizedBox(height: AppSpacing.sm),
@@ -197,8 +197,7 @@ class _BookingReviewScreenState extends State<BookingReviewScreen> {
                 ),
               const SizedBox(height: AppSpacing.md),
               Text(
-                'Local prototype only. This booking is not synchronized '
-                'between devices and no payment is processed.',
+                'Tutoring details are informational only and no payment is processed.',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: colors.onSurfaceVariant,
                 ),
