@@ -471,4 +471,69 @@ void main() {
     expect(find.text('Recovered Session'), findsOneWidget);
     expect(find.text('Student: Amina Student'), findsOneWidget);
   });
+
+  testWidgets(
+    'updates TutorScheduleScreen UI automatically when live stream emits changes',
+    (tester) async {
+      final today = DateUtils.dateOnly(DateTime.now());
+      DateTime effectiveClock() =>
+          DateTime(today.year, today.month, today.day, 8);
+      final liveRepo = InMemoryBookingRepository();
+      final provider = BookingProvider(
+        bookingRepository: liveRepo,
+        clock: effectiveClock,
+        bookingService: BookingService(
+          bookingRepository: liveRepo,
+          availabilityRepository: InMemoryAvailabilityRepository(),
+          tutorRepository: InMemoryTutorRepository(),
+          tutorNames: const {'tutor-001': 'Test Tutor'},
+          clock: effectiveClock,
+        ),
+        initialStudentNames: const {'student-1': 'Amina Student'},
+      );
+      addTearDown(provider.dispose);
+
+      await tester.pumpWidget(
+        BookingScope(
+          notifier: provider,
+          child: MaterialApp(
+            home: TutorScheduleScreen(
+              tutorId: 'tutor-001',
+              initialDate: today,
+              clock: effectiveClock,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('No sessions scheduled for this period.'),
+        findsOneWidget,
+      );
+
+      await liveRepo.saveChanges(
+        bookings: [
+          Booking(
+            id: 'live-tutor-booking',
+            studentId: 'student-1',
+            tutorId: 'tutor-001',
+            subject: 'Live Distributed Systems',
+            startAt: DateTime(today.year, today.month, today.day, 14),
+            endAt: DateTime(today.year, today.month, today.day, 15),
+            sessionMinutes: 60,
+            tutorNameSnapshot: 'Test Tutor',
+            hourlyRateSnapshot: 800,
+            currencySnapshot: 'BDT',
+            status: BookingStatus.upcoming,
+          ),
+        ],
+        events: const [],
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Live Distributed Systems'), findsOneWidget);
+      expect(find.text('Student: Amina Student'), findsOneWidget);
+    },
+  );
 }

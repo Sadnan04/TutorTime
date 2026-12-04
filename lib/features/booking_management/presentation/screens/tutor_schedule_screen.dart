@@ -107,13 +107,15 @@ class _TutorScheduleScreenState extends State<TutorScheduleScreen> {
       _localSubscription = null;
       _boundProvider = provider;
 
-      if (_providerTutorId != tutorId ||
+      final previousTutorId = _providerTutorId;
+      if (previousTutorId != tutorId ||
           _providerRangeStart != startUtc ||
           _providerRangeEnd != endUtc) {
         _providerTutorId = tutorId;
         _providerRangeStart = startUtc;
         _providerRangeEnd = endUtc;
-        if (tutorId.isNotEmpty) {
+        if (tutorId.isNotEmpty ||
+            (previousTutorId != null && previousTutorId.isNotEmpty)) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (!mounted) return;
             _boundProvider?.watchTutorBookings(
@@ -143,6 +145,19 @@ class _TutorScheduleScreenState extends State<TutorScheduleScreen> {
   void _subscribeLocal(String tutorId, {required bool resetLoading}) {
     final repository = widget.repository;
     if (repository == null || tutorId.isEmpty) {
+      unawaited(_localSubscription?.cancel());
+      _localSubscription = null;
+      if (_localBookings.isNotEmpty ||
+          _isLocalLoading ||
+          _localErrorMessage != null) {
+        setState(() {
+          _localBookings = const [];
+          _isLocalLoading = false;
+          _isLocalLoadingMore = false;
+          _localErrorMessage = null;
+          _isLocalOffline = false;
+        });
+      }
       return;
     }
 

@@ -53,9 +53,11 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
       _localSubscription = null;
       _boundProvider = provider;
 
-      if (_providerWatchedStudentId != studentId) {
+      final previousWatchedId = _providerWatchedStudentId;
+      if (previousWatchedId != studentId) {
         _providerWatchedStudentId = studentId;
-        if (studentId.isNotEmpty) {
+        if (studentId.isNotEmpty ||
+            (previousWatchedId != null && previousWatchedId.isNotEmpty)) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (!mounted) return;
             _boundProvider?.watchStudentBookings(studentId);
@@ -91,6 +93,19 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
   void _subscribeLocal(String studentId, {required bool resetLoading}) {
     final repository = widget.repository;
     if (repository == null || studentId.isEmpty) {
+      unawaited(_localSubscription?.cancel());
+      _localSubscription = null;
+      if (_localBookings.isNotEmpty ||
+          _isLocalLoading ||
+          _localErrorMessage != null) {
+        setState(() {
+          _localBookings = const [];
+          _isLocalLoading = false;
+          _isLocalLoadingMore = false;
+          _localErrorMessage = null;
+          _isLocalOffline = false;
+        });
+      }
       return;
     }
 

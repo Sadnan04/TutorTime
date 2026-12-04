@@ -45,11 +45,10 @@ class InMemoryBookingRepository implements BookingRepository {
   Stream<List<Booking>> watchBookingsForStudent(
     String studentId, {
     int limit = 30,
-  }) async* {
-    yield _studentBookingsSnapshot(studentId, limit: limit);
-    await for (final _ in _changesController.stream) {
-      yield _studentBookingsSnapshot(studentId, limit: limit);
-    }
+  }) {
+    return _watchSnapshot(
+      () => _studentBookingsSnapshot(studentId, limit: limit),
+    );
   }
 
   List<Booking> _studentBookingsSnapshot(String studentId, {int? limit}) {
@@ -79,21 +78,44 @@ class InMemoryBookingRepository implements BookingRepository {
     DateTime? rangeStartUtc,
     DateTime? rangeEndUtc,
     int limit = 30,
-  }) async* {
-    yield _tutorBookingsSnapshot(
-      tutorId,
-      rangeStartUtc: rangeStartUtc,
-      rangeEndUtc: rangeEndUtc,
-      limit: limit,
-    );
-    await for (final _ in _changesController.stream) {
-      yield _tutorBookingsSnapshot(
+  }) {
+    return _watchSnapshot(
+      () => _tutorBookingsSnapshot(
         tutorId,
         rangeStartUtc: rangeStartUtc,
         rangeEndUtc: rangeEndUtc,
         limit: limit,
-      );
-    }
+      ),
+    );
+  }
+
+  Stream<List<Booking>> _watchSnapshot(List<Booking> Function() snapshot) {
+    late StreamController<List<Booking>> controller;
+    StreamSubscription<void>? changeSubscription;
+
+    controller = StreamController<List<Booking>>(
+      onListen: () {
+        scheduleMicrotask(() {
+          if (!controller.isClosed) {
+            controller.add(snapshot());
+          }
+        });
+        changeSubscription = _changesController.stream.listen((_) {
+          if (!controller.isClosed) {
+            controller.add(snapshot());
+          }
+        });
+      },
+      onCancel: () async {
+        await changeSubscription?.cancel();
+        changeSubscription = null;
+        if (!controller.isClosed) {
+          await controller.close();
+        }
+      },
+    );
+
+    return controller.stream;
   }
 
   List<Booking> _tutorBookingsSnapshot(

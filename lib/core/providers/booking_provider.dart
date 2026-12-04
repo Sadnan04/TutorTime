@@ -126,10 +126,11 @@ class BookingProvider extends ChangeNotifier {
   }
 
   void watchStudentBookings(String studentId) {
+    if (_isDisposed) return;
     final trimmedId = studentId.trim();
     if (trimmedId.isEmpty) {
       _clearStudentStreamState();
-      notifyListeners();
+      _notify();
       return;
     }
 
@@ -143,6 +144,7 @@ class BookingProvider extends ChangeNotifier {
   }
 
   Future<void> loadMoreStudentBookings() async {
+    if (_isDisposed) return;
     final studentId = _watchedStudentId;
     if (studentId == null ||
         _isLoadingMoreStudentBookings ||
@@ -152,11 +154,12 @@ class BookingProvider extends ChangeNotifier {
 
     _studentBookingLimit += defaultPageSize;
     _isLoadingMoreStudentBookings = true;
-    notifyListeners();
+    _notify();
     _subscribeStudentBookings(studentId, resetLoading: false);
   }
 
   void retryStudentBookings() {
+    if (_isDisposed) return;
     final studentId = _watchedStudentId;
     if (studentId == null || studentId.isEmpty) {
       return;
@@ -168,19 +171,20 @@ class BookingProvider extends ChangeNotifier {
     String studentId, {
     required bool resetLoading,
   }) {
+    if (_isDisposed) return;
     unawaited(_studentBookingsSubscription?.cancel());
     if (resetLoading) {
       _isStudentBookingsLoading = true;
     }
     _studentBookingsError = null;
     _isStudentBookingsOffline = false;
-    notifyListeners();
+    _notify();
 
     _studentBookingsSubscription = _repository
         .watchBookingsForStudent(studentId, limit: _studentBookingLimit)
         .listen(
           (bookings) {
-            if (_watchedStudentId != studentId) return;
+            if (_isDisposed || _watchedStudentId != studentId) return;
             _studentBookings = List<Booking>.unmodifiable(
               bookings.where((booking) => booking.studentId == studentId),
             );
@@ -188,16 +192,16 @@ class BookingProvider extends ChangeNotifier {
             _isLoadingMoreStudentBookings = false;
             _studentBookingsError = null;
             _isStudentBookingsOffline = false;
-            notifyListeners();
+            _notify();
           },
           onError: (Object error) {
-            if (_watchedStudentId != studentId) return;
+            if (_isDisposed || _watchedStudentId != studentId) return;
             final classified = _classifyStreamError(error);
             _isStudentBookingsOffline = classified.isOffline;
             _studentBookingsError = classified.message;
             _isStudentBookingsLoading = false;
             _isLoadingMoreStudentBookings = false;
-            notifyListeners();
+            _notify();
           },
         );
   }
@@ -207,10 +211,11 @@ class BookingProvider extends ChangeNotifier {
     required DateTime rangeStart,
     required DateTime rangeEnd,
   }) {
+    if (_isDisposed) return;
     final trimmedId = tutorId.trim();
     if (trimmedId.isEmpty) {
       _clearTutorStreamState();
-      notifyListeners();
+      _notify();
       return;
     }
 
@@ -230,6 +235,7 @@ class BookingProvider extends ChangeNotifier {
   }
 
   Future<void> loadMoreTutorBookings() async {
+    if (_isDisposed) return;
     final tutorId = _watchedTutorId;
     if (tutorId == null ||
         _isLoadingMoreTutorBookings ||
@@ -239,11 +245,12 @@ class BookingProvider extends ChangeNotifier {
 
     _tutorBookingLimit += defaultPageSize;
     _isLoadingMoreTutorBookings = true;
-    notifyListeners();
+    _notify();
     _subscribeTutorBookings(tutorId, resetLoading: false);
   }
 
   void retryTutorBookings() {
+    if (_isDisposed) return;
     final tutorId = _watchedTutorId;
     if (tutorId == null || tutorId.isEmpty) {
       return;
@@ -252,6 +259,7 @@ class BookingProvider extends ChangeNotifier {
   }
 
   void _subscribeTutorBookings(String tutorId, {required bool resetLoading}) {
+    if (_isDisposed) return;
     final rangeStartUtc = _tutorRangeStartUtc;
     final rangeEndUtc = _tutorRangeEndUtc;
     unawaited(_tutorBookingsSubscription?.cancel());
@@ -260,7 +268,7 @@ class BookingProvider extends ChangeNotifier {
     }
     _tutorBookingsError = null;
     _isTutorBookingsOffline = false;
-    notifyListeners();
+    _notify();
 
     _tutorBookingsSubscription = _repository
         .watchBookingsForTutor(
@@ -271,7 +279,8 @@ class BookingProvider extends ChangeNotifier {
         )
         .listen(
           (bookings) {
-            if (_watchedTutorId != tutorId ||
+            if (_isDisposed ||
+                _watchedTutorId != tutorId ||
                 _tutorRangeStartUtc != rangeStartUtc ||
                 _tutorRangeEndUtc != rangeEndUtc) {
               return;
@@ -293,22 +302,30 @@ class BookingProvider extends ChangeNotifier {
             _isLoadingMoreTutorBookings = false;
             _tutorBookingsError = null;
             _isTutorBookingsOffline = false;
-            notifyListeners();
-            unawaited(_resolveMissingStudentNames(_tutorBookings));
+            _notify();
+            unawaited(_resolveMissingStudentNames(_tutorBookings, tutorId));
           },
           onError: (Object error) {
-            if (_watchedTutorId != tutorId) return;
+            if (_isDisposed ||
+                _watchedTutorId != tutorId ||
+                _tutorRangeStartUtc != rangeStartUtc ||
+                _tutorRangeEndUtc != rangeEndUtc) {
+              return;
+            }
             final classified = _classifyStreamError(error);
             _isTutorBookingsOffline = classified.isOffline;
             _tutorBookingsError = classified.message;
             _isTutorBookingsLoading = false;
             _isLoadingMoreTutorBookings = false;
-            notifyListeners();
+            _notify();
           },
         );
   }
 
-  Future<void> _resolveMissingStudentNames(List<Booking> bookings) async {
+  Future<void> _resolveMissingStudentNames(
+    List<Booking> bookings,
+    String tutorId,
+  ) async {
     final lookup = studentNameLookup;
     if (lookup == null || bookings.isEmpty || _isDisposed) {
       return;
@@ -328,7 +345,7 @@ class BookingProvider extends ChangeNotifier {
 
     try {
       final fetched = await lookup(missingIds);
-      if (_isDisposed) return;
+      if (_isDisposed || _watchedTutorId != tutorId) return;
       var changed = false;
       for (final id in missingIds) {
         final raw = fetched[id]?.trim();
@@ -339,7 +356,7 @@ class BookingProvider extends ChangeNotifier {
         }
       }
       if (changed) {
-        notifyListeners();
+        _notify();
       }
     } catch (_) {
       // Missing/failed lookup safely falls back to 'Unknown user'.
@@ -394,7 +411,13 @@ class BookingProvider extends ChangeNotifier {
     errorMessage = null;
     _clearStudentStreamState();
     _clearTutorStreamState();
-    notifyListeners();
+    _notify();
+  }
+
+  void _notify() {
+    if (!_isDisposed) {
+      notifyListeners();
+    }
   }
 
   @override
@@ -513,7 +536,7 @@ class BookingProvider extends ChangeNotifier {
   Future<T> _run<T>(Future<T> Function() action) async {
     isLoading = true;
     errorMessage = null;
-    notifyListeners();
+    _notify();
     try {
       return await action();
     } catch (error) {
@@ -521,7 +544,7 @@ class BookingProvider extends ChangeNotifier {
       rethrow;
     } finally {
       isLoading = false;
-      notifyListeners();
+      _notify();
     }
   }
 }
