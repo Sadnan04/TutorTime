@@ -1,13 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tutortime/core/data/repositories/in_memory_auth_repository.dart';
+import 'package:tutortime/core/data/repositories/in_memory_availability_repository.dart';
+import 'package:tutortime/core/data/repositories/in_memory_booking_repository.dart';
 import 'package:tutortime/core/data/repositories/in_memory_student_repository.dart';
 import 'package:tutortime/core/data/repositories/in_memory_tutor_repository.dart';
+import 'package:tutortime/core/domain/booking.dart';
+import 'package:tutortime/core/domain/booking_status.dart';
 import 'package:tutortime/core/domain/repositories/tutor_repository.dart';
 import 'package:tutortime/core/domain/tutor_profile.dart';
 import 'package:tutortime/core/providers/auth_provider.dart';
 import 'package:tutortime/core/providers/auth_scope.dart';
+import 'package:tutortime/core/providers/booking_provider.dart';
+import 'package:tutortime/core/providers/booking_scope.dart';
 import 'package:tutortime/core/widgets/app_error_state.dart';
+import 'package:tutortime/features/booking/domain/booking_service.dart';
 import 'package:tutortime/features/profile/presentation/screens/tutor_profile_screen.dart';
 
 class _FailingTutorRepository implements TutorRepository {
@@ -359,5 +366,108 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Save profile'), findsOneWidget);
+  });
+
+  testWidgets('displays Sessions taught stat card and Logout button', (
+    tester,
+  ) async {
+    await tester.pumpWidget(buildTestApp());
+    await tester.pumpAndSettle();
+
+    expect(find.text('Sessions taught'), findsOneWidget);
+    expect(find.text('Logout'), findsOneWidget);
+  });
+
+  testWidgets('displays accurate Sessions taught count from BookingScope', (
+    tester,
+  ) async {
+    final tutorId = auth.currentUser!.id;
+    final bookingRepo = InMemoryBookingRepository(
+      initialBookings: [
+        Booking(
+          id: 't-completed-1',
+          studentId: 'student-1',
+          tutorId: tutorId,
+          subject: 'Mathematics',
+          startAt: DateTime.utc(2027, 1, 10, 10),
+          endAt: DateTime.utc(2027, 1, 10, 11),
+          sessionMinutes: 60,
+          tutorNameSnapshot: 'Rayhanul Islam',
+          hourlyRateSnapshot: 800,
+          currencySnapshot: 'BDT',
+          status: BookingStatus.completed,
+        ),
+        Booking(
+          id: 't-completed-2',
+          studentId: 'student-2',
+          tutorId: tutorId,
+          subject: 'Physics',
+          startAt: DateTime.utc(2027, 1, 11, 10),
+          endAt: DateTime.utc(2027, 1, 11, 11),
+          sessionMinutes: 60,
+          tutorNameSnapshot: 'Rayhanul Islam',
+          hourlyRateSnapshot: 800,
+          currencySnapshot: 'BDT',
+          status: BookingStatus.completed,
+        ),
+        Booking(
+          id: 't-upcoming',
+          studentId: 'student-3',
+          tutorId: tutorId,
+          subject: 'Mathematics',
+          startAt: DateTime.utc(2027, 1, 12, 10),
+          endAt: DateTime.utc(2027, 1, 12, 11),
+          sessionMinutes: 60,
+          tutorNameSnapshot: 'Rayhanul Islam',
+          hourlyRateSnapshot: 800,
+          currencySnapshot: 'BDT',
+          status: BookingStatus.upcoming,
+        ),
+        Booking(
+          id: 't-cancelled',
+          studentId: 'student-4',
+          tutorId: tutorId,
+          subject: 'Chemistry',
+          startAt: DateTime.utc(2027, 1, 13, 10),
+          endAt: DateTime.utc(2027, 1, 13, 11),
+          sessionMinutes: 60,
+          tutorNameSnapshot: 'Rayhanul Islam',
+          hourlyRateSnapshot: 800,
+          currencySnapshot: 'BDT',
+          status: BookingStatus.cancelled,
+        ),
+      ],
+    );
+    final bookingProvider = BookingProvider(
+      bookingService: BookingService(
+        bookingRepository: bookingRepo,
+        availabilityRepository: InMemoryAvailabilityRepository(),
+        tutorRepository: InMemoryTutorRepository(),
+        tutorNames: {tutorId: 'Rayhanul Islam'},
+      ),
+      bookingRepository: bookingRepo,
+    );
+    addTearDown(bookingProvider.dispose);
+    bookingProvider.watchTutorBookings(
+      tutorId,
+      rangeStart: DateTime.utc(2027, 1, 1),
+      rangeEnd: DateTime.utc(2027, 2, 1),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AuthScope(
+          notifier: auth,
+          child: BookingScope(
+            notifier: bookingProvider,
+            child: const Scaffold(body: TutorProfileScreen()),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Sessions taught'), findsOneWidget);
+    expect(find.text('2'), findsOneWidget);
   });
 }

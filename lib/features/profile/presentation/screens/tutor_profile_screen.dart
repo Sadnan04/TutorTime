@@ -1,14 +1,21 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/domain/booking_status.dart';
 import '../../../../core/domain/tutor_profile.dart';
 import '../../../../core/providers/auth_scope.dart';
+import '../../../../core/providers/availability_scope.dart';
+import '../../../../core/providers/booking_scope.dart';
+import '../../../../core/providers/slot_scope.dart';
+import '../../../../core/providers/tutor_discovery_scope.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/app_error_state.dart';
 import '../../../../core/widgets/app_section_header.dart';
 import '../../../../core/widgets/app_text_field.dart';
+import '../../../navigation/presentation/widgets/role_navigation.dart';
 import '../widgets/profile_header.dart';
+import '../widgets/profile_stat_card.dart';
 
 class TutorProfileScreen extends StatefulWidget {
   const TutorProfileScreen({super.key});
@@ -183,12 +190,40 @@ class _TutorProfileScreenState extends State<TutorProfileScreen> {
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
+  Future<void> _handleLogout() async {
+    final auth = AuthScope.of(context);
+    final success = await auth.signOut();
+
+    if (!mounted) return;
+
+    if (success) {
+      TutorDiscoveryScope.maybeOf(context)?.reset();
+      AvailabilityScope.maybeOf(context)?.reset();
+      SlotScope.maybeOf(context)?.reset();
+      BookingScope.maybeOf(context)?.reset();
+
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute<void>(builder: (_) => const AuthGate()),
+        (route) => false,
+      );
+    } else {
+      _showMessage(auth.errorMessage ?? 'Logout failed. Please try again.');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final user = AuthScope.of(context).currentUser;
+    final auth = AuthScope.of(context);
+    final user = auth.currentUser;
     final displayName = (user?.name.trim().isNotEmpty ?? false)
         ? user!.name.trim()
         : 'Unknown user';
+    final bookingProvider = BookingScope.maybeOf(context);
+    final sessionsTaught = bookingProvider == null
+        ? 0
+        : bookingProvider.tutorBookings
+              .where((booking) => booking.status == BookingStatus.completed)
+              .length;
 
     if (_isLoading) {
       return const Center(child: CircularProgressIndicator());
@@ -218,6 +253,12 @@ class _TutorProfileScreenState extends State<TutorProfileScreen> {
                 onPhotoTap: () =>
                     _showMessage('Photo upload is not available yet.'),
               ),
+              const SizedBox(height: AppSpacing.md),
+              ProfileStatCard(
+                label: 'Sessions taught',
+                value: '$sessionsTaught',
+                icon: Icons.school_rounded,
+              ),
               const SizedBox(height: AppSpacing.xl),
               AppSectionHeader(
                 title: 'Teaching profile',
@@ -237,6 +278,15 @@ class _TutorProfileScreenState extends State<TutorProfileScreen> {
                 child: _isEditing
                     ? _buildEditForm()
                     : _buildProfileDetails(displayName),
+              ),
+              const SizedBox(height: AppSpacing.lg),
+              AppButton(
+                label: 'Logout',
+                icon: Icons.logout_rounded,
+                variant: AppButtonVariant.secondary,
+                isExpanded: true,
+                isLoading: auth.isLoading,
+                onPressed: auth.isLoading ? null : _handleLogout,
               ),
             ],
           ),

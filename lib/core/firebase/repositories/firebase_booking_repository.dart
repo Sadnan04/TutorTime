@@ -1,7 +1,9 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../../../features/booking/domain/trusted_booking_gateway.dart';
 import '../../domain/booking.dart';
 import '../../domain/booking_event.dart';
+import '../../domain/booking_status.dart';
 import '../../domain/repositories/booking_repository.dart';
 import '../firestore_collections.dart';
 import '../firestore_model_converter.dart';
@@ -10,7 +12,8 @@ import 'firebase_repository_support.dart';
 /// Firebase-backed [BookingRepository] storing bookings under
 /// `/bookings/{bookingId}`, prior snapshots under `/bookings/{bookingId}/history`,
 /// and immutable lifecycle events under `/booking_events/{eventId}`.
-class FirebaseBookingRepository implements BookingRepository {
+class FirebaseBookingRepository
+    implements BookingRepository, BookedSlotReadRepository {
   FirebaseBookingRepository({required this._firestore, this.queryLimit = 30});
 
   final FirebaseFirestore _firestore;
@@ -204,6 +207,53 @@ class FirebaseBookingRepository implements BookingRepository {
   }
 
   @override
+  Future<List<Booking>> getBookedSlotsForTutor(String tutorId) {
+    return runFirebaseOperation(() async {
+      final trimmedId = tutorId.trim();
+      if (trimmedId.isEmpty) {
+        return const <Booking>[];
+      }
+
+      final slotSnapshot = await _firestore
+          .collection(FirestoreCollections.bookedSlots)
+          .where('tutorId', isEqualTo: trimmedId)
+          .limit(queryLimit)
+          .get();
+
+      final bookings =
+          slotSnapshot.docs
+              .map(
+                (doc) =>
+                    _bookingFromSlotWindow(doc.data(), documentId: doc.id),
+              )
+              .toList()
+            ..sort((a, b) => a.startAt.compareTo(b.startAt));
+
+      return List<Booking>.unmodifiable(bookings);
+    });
+  }
+
+  @override
+  Future<Booking?> getBookedSlotById(String bookingId) {
+    return runFirebaseOperation(() async {
+      final trimmedId = bookingId.trim();
+      if (trimmedId.isEmpty) {
+        return null;
+      }
+
+      final slotDoc = await _firestore
+          .collection(FirestoreCollections.bookedSlots)
+          .doc(trimmedId)
+          .get();
+      final slotData = slotDoc.data();
+      if (!slotDoc.exists || slotData == null) {
+        return null;
+      }
+      return _bookingFromSlotWindow(slotData, documentId: slotDoc.id);
+    });
+  }
+
+  @override
   Stream<List<Booking>> watchBookingsForTutor(
     String tutorId, {
     DateTime? rangeStartUtc,
@@ -370,65 +420,115 @@ class FirebaseBookingRepository implements BookingRepository {
         return;
       }
 
-      final batch = _firestore.batch();
+      try {
+        await _firestore.runTransaction((transaction) async {
+          final existingBookingsToArchive = <String, Map<String, dynamic>>{};
 
-      for (final booking in bookings) {
-        final bookingRef = _firestore
-            .collection(FirestoreCollections.bookings)
-            .doc(booking.id);
-        final bookedSlotRef = _firestore
-            .collection(FirestoreCollections.bookedSlots)
-            .doc(booking.id);
+          // Read phase (all transaction.get calls must precede writes).
+          for (final booking in bookings) {
+            final bookingRef = _firestore
+                .collection(FirestoreCollections.bookings)
+                .doc(booking.id);
+            final bookedSlotRef = _firestore
+                .collection(FirestoreCollections.bookedSlots)
+                .doc(booking.id);
 
-        final slotDoc = await bookedSlotRef.get();
-        if (slotDoc.exists) {
-          try {
-            final existing = await bookingRef.get();
-            final existingData = existing.data();
-            if (existing.exists && existingData != null) {
-              final archivedData = Map<String, dynamic>.from(existingData);
-              archivedData['id'] ??= existing.id;
+            final slotDoc = await transaction.get(bookedSlotRef);
+            final slotData = slotDoc.data();
+            if (slotDoc.exists && slotData != null) {
+              if (booking.status == BookingStatus.upcoming &&
+                  slotData['status'] != BookingStatus.cancelled.name) {
+                throw BookingConflictException();
+              }
+              try {
+                final existing = await transaction.get(bookingRef);
+                final existingData = existing.data();
+                if (existing.exists && existingData != null) {
+                  existingBookingsToArchive[booking.id] =
+                      Map<String, dynamic>.from(existingData);
+                }
+              } on FirebaseException catch (error) {
+                if (error.code != 'permission-denied') {
+                  rethrow;
+                }
+              }
+            }
+          }
+
+          // Write phase.
+          for (final booking in bookings) {
+            final bookingRef = _firestore
+                .collection(FirestoreCollections.bookings)
+                .doc(booking.id);
+            final bookedSlotRef = _firestore
+                .collection(FirestoreCollections.bookedSlots)
+                .doc(booking.id);
+
+            final archivedData = existingBookingsToArchive[booking.id];
+            if (archivedData != null) {
+              archivedData['id'] ??= bookingRef.id;
               archivedData['archivedAt'] = FieldValue.serverTimestamp();
               archivedData['archivedOrder'] = _historySequence++;
-              batch.set(
+              transaction.set(
                 bookingRef
                     .collection(FirestoreCollections.bookingHistory)
                     .doc(),
                 archivedData,
               );
             }
-          } on FirebaseException catch (error) {
-            if (error.code != 'permission-denied') {
-              rethrow;
+
+            transaction.set(
+              bookingRef,
+              FirestoreModelConverter.bookingToFirestore(booking),
+            );
+            transaction.set(bookedSlotRef, {
+              'id': booking.id,
+              'tutorId': booking.tutorId,
+              'startAt': Timestamp.fromDate(booking.startAt.toUtc()),
+              'endAt': Timestamp.fromDate(booking.endAt.toUtc()),
+              'status': booking.status.name,
+              'updatedAt': FieldValue.serverTimestamp(),
+            });
+          }
+
+          for (final event in events) {
+            final eventRef = _firestore
+                .collection(FirestoreCollections.bookingEvents)
+                .doc(event.id);
+            transaction.set(
+              eventRef,
+              FirestoreModelConverter.bookingEventToFirestore(event),
+            );
+          }
+        });
+      } on FirebaseException catch (error) {
+        if (bookings.any((b) => b.status == BookingStatus.upcoming)) {
+          if (error.code == 'already-exists' || error.code == 'aborted') {
+            throw BookingConflictException();
+          }
+          if (error.code == 'permission-denied') {
+            for (final booking in bookings.where(
+              (b) => b.status == BookingStatus.upcoming,
+            )) {
+              try {
+                final slotDoc = await _firestore
+                    .collection(FirestoreCollections.bookedSlots)
+                    .doc(booking.id)
+                    .get();
+                final slotData = slotDoc.data();
+                if (slotDoc.exists &&
+                    slotData != null &&
+                    slotData['status'] != BookingStatus.cancelled.name) {
+                  throw BookingConflictException();
+                }
+              } on FirebaseException {
+                // Keep genuine auth/authorization failures visible.
+              }
             }
           }
         }
-
-        batch.set(
-          bookingRef,
-          FirestoreModelConverter.bookingToFirestore(booking),
-        );
-        batch.set(bookedSlotRef, {
-          'id': booking.id,
-          'tutorId': booking.tutorId,
-          'startAt': Timestamp.fromDate(booking.startAt.toUtc()),
-          'endAt': Timestamp.fromDate(booking.endAt.toUtc()),
-          'status': booking.status.name,
-          'updatedAt': FieldValue.serverTimestamp(),
-        });
+        rethrow;
       }
-
-      for (final event in events) {
-        final eventRef = _firestore
-            .collection(FirestoreCollections.bookingEvents)
-            .doc(event.id);
-        batch.set(
-          eventRef,
-          FirestoreModelConverter.bookingEventToFirestore(event),
-        );
-      }
-
-      await batch.commit();
     });
   }
 

@@ -52,9 +52,13 @@ class SlotProvider extends ChangeNotifier {
         throw StateError('Tutor profile not found.');
       }
 
-      final activeBookings = _bookingRepository != null
-          ? await _bookingRepository.getBookingsForTutor(tutorId)
-          : const <Booking>[];
+      final bookingRepo = _bookingRepository;
+      final activeBookings = bookingRepo == null
+          ? const <Booking>[]
+          : bookingRepo is BookedSlotReadRepository
+          ? await (bookingRepo as BookedSlotReadRepository)
+                .getBookedSlotsForTutor(tutorId)
+          : await bookingRepo.getBookingsForTutor(tutorId);
 
       _slots = _slotGenerationService.generateSlots(
         tutorId: tutorId,

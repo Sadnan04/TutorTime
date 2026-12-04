@@ -21,6 +21,7 @@ import 'package:tutortime/core/firebase/repositories/firebase_availability_repos
 import 'package:tutortime/core/firebase/repositories/firebase_booking_repository.dart';
 import 'package:tutortime/core/firebase/repositories/firebase_student_repository.dart';
 import 'package:tutortime/core/firebase/repositories/firebase_tutor_repository.dart';
+import 'package:tutortime/features/booking/domain/trusted_booking_gateway.dart';
 
 class _FakeUser extends Fake implements User {
   _FakeUser({required this.uid, required this.email});
@@ -111,6 +112,7 @@ class _InMemoryFirestore extends Fake implements FirebaseFirestore {
   final Map<String, Map<String, Map<String, dynamic>>> collections = {};
   final StreamController<void> _changes = StreamController<void>.broadcast();
   FirebaseException? nextError;
+  void Function()? onBeforeTransactionCommit;
   int _autoId = 1;
 
   void notifyChanges() {
@@ -140,6 +142,20 @@ class _InMemoryFirestore extends Fake implements FirebaseFirestore {
 
   @override
   WriteBatch batch() => _FakeWriteBatch(this);
+
+  @override
+  Future<T> runTransaction<T>(
+    TransactionHandler<T> transactionHandler, {
+    Duration timeout = const Duration(seconds: 30),
+    int maxAttempts = 5,
+  }) async {
+    throwIfConfigured();
+    final tx = _FakeTransaction(this);
+    final result = await transactionHandler(tx);
+    onBeforeTransactionCommit?.call();
+    tx.commit();
+    return result;
+  }
 }
 
 class _FakeCollectionReference extends Fake
@@ -470,10 +486,14 @@ class _FakeDocumentReference extends Fake
 
   void applySet(Map<String, dynamic> data, [SetOptions? options]) {
     final collection = _store.collectionData(_collectionPath);
+    final resolved = <String, dynamic>{
+      for (final entry in data.entries)
+        entry.key: entry.value is FieldValue ? Timestamp.now() : entry.value,
+    };
     if (options?.merge == true && collection.containsKey(id)) {
-      collection[id] = {...collection[id]!, ...Map<String, dynamic>.from(data)};
+      collection[id] = {...collection[id]!, ...resolved};
     } else {
-      collection[id] = Map<String, dynamic>.from(data);
+      collection[id] = resolved;
     }
   }
 
@@ -509,6 +529,40 @@ class _FakeWriteBatch extends Fake implements WriteBatch {
   @override
   Future<void> commit() async {
     _store.throwIfConfigured();
+    for (final operation in _operations) {
+      operation();
+    }
+    _store.notifyChanges();
+  }
+}
+
+class _FakeTransaction extends Fake implements Transaction {
+  _FakeTransaction(this._store);
+
+  final _InMemoryFirestore _store;
+  final List<void Function()> _operations = [];
+
+  @override
+  Future<DocumentSnapshot<T>> get<T extends Object?>(
+    DocumentReference<T> documentReference,
+  ) async {
+    final ref = documentReference as _FakeDocumentReference;
+    return await ref.get() as DocumentSnapshot<T>;
+  }
+
+  @override
+  Transaction set<T>(
+    DocumentReference<T> documentReference,
+    T data, [
+    SetOptions? options,
+  ]) {
+    final ref = documentReference as _FakeDocumentReference;
+    final map = Map<String, dynamic>.from(data as Map);
+    _operations.add(() => ref.applySet(map, options));
+    return this;
+  }
+
+  void commit() {
     for (final operation in _operations) {
       operation();
     }
@@ -1004,6 +1058,45 @@ void main() {
       },
     );
 
+    test(
+      'throws BookingConflictException when saving an upcoming booking for an already occupied slot',
+      () async {
+        firestore.nextError = null;
+        await repository.saveChanges(
+          bookings: [booking1],
+          events: [createdEvent],
+        );
+
+        final conflicting = Booking(
+          id: booking1.id,
+          studentId: 'student-2',
+          tutorId: booking1.tutorId,
+          subject: booking1.subject,
+          startAt: booking1.startAt,
+          endAt: booking1.endAt,
+          sessionMinutes: booking1.sessionMinutes,
+          tutorNameSnapshot: booking1.tutorNameSnapshot,
+          hourlyRateSnapshot: booking1.hourlyRateSnapshot,
+          currencySnapshot: booking1.currencySnapshot,
+          status: BookingStatus.upcoming,
+        );
+
+        await expectLater(
+          repository.saveChanges(
+            bookings: [conflicting],
+            events: [createdEvent],
+          ),
+          throwsA(
+            isA<BookingConflictException>().having(
+              (e) => e.message,
+              'message',
+              'Just booked, pick another',
+            ),
+          ),
+        );
+      },
+    );
+
     test('streams ordered bounded student bookings and normalizes offline stream errors', () async {
       final otherStudentBooking = Booking(
         id: 'booking-other',
@@ -1184,5 +1277,112 @@ void main() {
       expect(slotOnlyDoc, isNotNull);
       expect(slotOnlyDoc?.startAt, booking1.startAt.toUtc());
     });
+
+    test(
+      'getBookedSlotsForTutor and getBookedSlotById read /booked_slots directly without querying /bookings',
+      () async {
+        await repository.saveChanges(
+          bookings: [booking1],
+          events: [createdEvent],
+        );
+
+        // Remove the /bookings document so any read against /bookings would
+        // return empty/null, proving these methods read /booked_slots directly.
+        firestore.collectionData(FirestoreCollections.bookings).clear();
+
+        final slots = await repository.getBookedSlotsForTutor('tutor-1');
+        expect(slots, hasLength(1));
+        expect(slots.single.id, booking1.id);
+        expect(slots.single.startAt, booking1.startAt.toUtc());
+        expect(slots.single.status, BookingStatus.upcoming);
+
+        final slotDoc = await repository.getBookedSlotById(booking1.id);
+        expect(slotDoc, isNotNull);
+        expect(slotDoc?.startAt, booking1.startAt.toUtc());
+
+        final missingSlot = await repository.getBookedSlotById(
+          'tutor-1_9999999999999999',
+        );
+        expect(missingSlot, isNull);
+      },
+    );
+
+    test(
+      'maps concurrent transaction permission-denied to BookingConflictException when booked_slots confirms slot is occupied',
+      () async {
+        // Simulate Student A committing just before Student B's transaction
+        // commits, causing Student B's commit to fail with permission-denied.
+        firestore.onBeforeTransactionCommit = () {
+          firestore.collectionData(FirestoreCollections.bookedSlots)[booking1.id] = {
+            'id': booking1.id,
+            'tutorId': booking1.tutorId,
+            'startAt': Timestamp.fromDate(booking1.startAt.toUtc()),
+            'endAt': Timestamp.fromDate(booking1.endAt.toUtc()),
+            'status': 'upcoming',
+            'updatedAt': Timestamp.now(),
+          };
+          throw FirebaseException(
+            plugin: 'cloud_firestore',
+            code: 'permission-denied',
+            message: 'Missing or insufficient permissions.',
+          );
+        };
+
+        final competingBooking = Booking(
+          id: booking1.id,
+          studentId: 'student-2',
+          tutorId: booking1.tutorId,
+          subject: booking1.subject,
+          startAt: booking1.startAt,
+          endAt: booking1.endAt,
+          sessionMinutes: booking1.sessionMinutes,
+          tutorNameSnapshot: booking1.tutorNameSnapshot,
+          hourlyRateSnapshot: booking1.hourlyRateSnapshot,
+          currencySnapshot: booking1.currencySnapshot,
+          status: BookingStatus.upcoming,
+        );
+
+        await expectLater(
+          repository.saveChanges(
+            bookings: [competingBooking],
+            events: [createdEvent],
+          ),
+          throwsA(
+            isA<BookingConflictException>().having(
+              (e) => e.message,
+              'message',
+              'Just booked, pick another',
+            ),
+          ),
+        );
+      },
+    );
+
+    test(
+      'preserves StateError for genuine permission-denied when slot is not occupied',
+      () async {
+        firestore.onBeforeTransactionCommit = () {
+          throw FirebaseException(
+            plugin: 'cloud_firestore',
+            code: 'permission-denied',
+            message: 'Caller is not authorized.',
+          );
+        };
+
+        await expectLater(
+          repository.saveChanges(
+            bookings: [booking1],
+            events: [createdEvent],
+          ),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              'Caller is not authorized.',
+            ),
+          ),
+        );
+      },
+    );
   });
 }

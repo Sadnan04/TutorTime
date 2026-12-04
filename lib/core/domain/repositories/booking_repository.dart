@@ -29,3 +29,12 @@ abstract interface class BookingRepository {
     required List<BookingEvent> events,
   });
 }
+
+/// Optional read capability for privacy-preserving slot-window lookups
+/// (backed by `/booked_slots` in Firestore) used by public slot availability
+/// checks without querying participant-restricted `/bookings` documents.
+abstract interface class BookedSlotReadRepository {
+  Future<List<Booking>> getBookedSlotsForTutor(String tutorId);
+
+  Future<Booking?> getBookedSlotById(String bookingId);
+}

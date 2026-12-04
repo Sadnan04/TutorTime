@@ -384,11 +384,13 @@ void main() {
         final firestoreMap = FirestoreModelConverter.bookingEventToFirestore(
           event,
         );
-        expect(firestoreMap['occurredAt'], isA<Timestamp>());
+        expect(firestoreMap['occurredAt'], isA<FieldValue>());
+        expect(firestoreMap['occurredAt'], FieldValue.serverTimestamp());
 
-        final restored = FirestoreModelConverter.bookingEventFromFirestore(
-          firestoreMap,
-        );
+        final restored = FirestoreModelConverter.bookingEventFromFirestore({
+          ...firestoreMap,
+          'occurredAt': Timestamp.fromDate(event.occurredAt.toUtc()),
+        });
         expect(restored.id, 'event-1');
         expect(restored.eventType, BookingEventType.bookingCancelled);
         expect(restored.occurredAt, event.occurredAt);

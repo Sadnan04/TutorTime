@@ -361,9 +361,24 @@ test('enforces /bookings, /history, /booked_slots, and /booking_events Spark-mod
   const tutor1Db = testEnv.authenticatedContext('tutor_1').firestore();
   const tutor2Db = testEnv.authenticatedContext('tutor_2').firestore();
 
-  // Participants can read booking, history, and events.
+  // Participants can read booking, history, and events (including list queries).
   await assertSucceeds(student1Db.collection('bookings').doc(bookingId).get());
   await assertSucceeds(tutor1Db.collection('bookings').doc(bookingId).get());
+  await assertSucceeds(
+    student1Db
+      .collection('bookings')
+      .where('studentId', '==', 'student_1')
+      .orderBy('startAt', 'desc')
+      .get(),
+  );
+  await assertSucceeds(
+    tutor1Db
+      .collection('bookings')
+      .where('tutorId', '==', 'tutor_1')
+      .where('startAt', '>=', ts('2026-06-01T00:00:00.000Z'))
+      .orderBy('startAt', 'asc')
+      .get(),
+  );
   await assertSucceeds(
     student1Db
       .collection('bookings')
@@ -385,9 +400,19 @@ test('enforces /bookings, /history, /booked_slots, and /booking_events Spark-mod
       .get(),
   );
 
-  // Authenticated non-participants can read non-PII /booked_slots windows,
+  // Authenticated non-participants can read non-PII /booked_slots windows
+  // (including tutor slot queries and nonexistent slot doc checks),
   // while still blocked from reading private /bookings, /history, or /booking_events.
   await assertSucceeds(student2Db.collection('booked_slots').doc(bookingId).get());
+  await assertSucceeds(
+    student2Db
+      .collection('booked_slots')
+      .where('tutorId', '==', 'tutor_1')
+      .get(),
+  );
+  await assertSucceeds(
+    student2Db.collection('booked_slots').doc('tutor_1_nonexistent').get(),
+  );
   await assertFails(student2Db.collection('bookings').doc(bookingId).get());
   await assertFails(tutor2Db.collection('bookings').doc(bookingId).get());
   await assertFails(

@@ -4,7 +4,8 @@ import '../../domain/booking.dart';
 import '../../domain/booking_event.dart';
 import '../../domain/repositories/booking_repository.dart';
 
-class InMemoryBookingRepository implements BookingRepository {
+class InMemoryBookingRepository
+    implements BookingRepository, BookedSlotReadRepository {
   InMemoryBookingRepository({
     Iterable<Booking> initialBookings = const [],
     Iterable<BookingEvent> initialEvents = const [],
@@ -143,6 +144,16 @@ class InMemoryBookingRepository implements BookingRepository {
       return List.unmodifiable(filtered.take(limit));
     }
     return List.unmodifiable(filtered);
+  }
+
+  @override
+  Future<List<Booking>> getBookedSlotsForTutor(String tutorId) {
+    return getBookingsForTutor(tutorId);
+  }
+
+  @override
+  Future<Booking?> getBookedSlotById(String bookingId) {
+    return getBookingById(bookingId);
   }
 
   @override

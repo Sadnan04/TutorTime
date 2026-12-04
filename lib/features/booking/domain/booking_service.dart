@@ -118,7 +118,11 @@ class BookingService {
 
     final end = matchingSlot.first.endsAt.toUtc();
     final studentBookings = await _bookings.getBookingsForStudent(studentId);
-    final tutorBookings = await _bookings.getBookingsForTutor(tutorId);
+    final tutorBookings = _bookings is BookedSlotReadRepository
+        ? await (_bookings as BookedSlotReadRepository).getBookedSlotsForTutor(
+            tutorId,
+          )
+        : await _bookings.getBookingsForTutor(tutorId);
 
     bool overlaps(Booking booking) {
       if (booking.id == excludedBookingId ||
@@ -182,7 +186,9 @@ class BookingService {
 
       final start = startAt.toUtc();
       final id = '${tutorId}_${start.microsecondsSinceEpoch}';
-      final existing = await _bookings.getBookingById(id);
+      final existing = _bookings is BookedSlotReadRepository
+          ? await (_bookings as BookedSlotReadRepository).getBookedSlotById(id)
+          : await _bookings.getBookingById(id);
       if (existing != null && existing.status != BookingStatus.cancelled) {
         throw BookingConflictException();
       }
@@ -194,12 +200,17 @@ class BookingService {
         throw StateError('Tutor name is unavailable.');
       }
 
+      final resolvedSubject =
+          (subject != null && subject.trim().isNotEmpty)
+          ? subject.trim()
+          : profile.subjects.first;
+
       final trimmedNote = note?.trim();
       final booking = Booking(
         id: id,
         studentId: studentId,
         tutorId: tutorId,
-        subject: profile.subjects.first,
+        subject: resolvedSubject,
         startAt: start,
         endAt: start.add(Duration(minutes: profile.sessionMinutes)),
         sessionMinutes: profile.sessionMinutes,
@@ -334,9 +345,11 @@ class BookingService {
       }
       final gateway = trustedGateway;
       if (gateway != null) {
+        final existing = await _bookings.getBookingById(bookingId);
         return gateway.rescheduleBooking(
           bookingId: bookingId,
           replacementStartAt: replacementStartAt.toUtc(),
+          note: existing?.note,
         );
       }
 
@@ -364,7 +377,11 @@ class BookingService {
         throw StateError('Choose a different replacement slot.');
       }
 
-      final existing = await _bookings.getBookingById(newId);
+      final existing = _bookings is BookedSlotReadRepository
+          ? await (_bookings as BookedSlotReadRepository).getBookedSlotById(
+              newId,
+            )
+          : await _bookings.getBookingById(newId);
       if (existing != null && existing.status != BookingStatus.cancelled) {
         throw StateError('The replacement slot is already booked.');
       }
@@ -381,6 +398,7 @@ class BookingService {
         hourlyRateSnapshot: original.hourlyRateSnapshot,
         currencySnapshot: original.currencySnapshot,
         status: BookingStatus.upcoming,
+        note: original.note,
       );
 
       await _bookings.saveChanges(

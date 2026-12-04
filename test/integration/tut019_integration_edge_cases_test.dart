@@ -178,7 +178,8 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Student Dashboard'), findsOneWidget);
-        expect(find.text('Welcome, Student!'), findsOneWidget);
+        expect(find.textContaining('Welcome,'), findsOneWidget);
+        expect(find.text('Quick actions'), findsOneWidget);
         final studentUser = dependencies.providers.auth.currentUser;
         expect(studentUser?.role, UserRole.student);
         expect(studentUser?.name, 'Alice Student');
@@ -238,7 +239,8 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Tutor Dashboard'), findsOneWidget);
-        expect(find.text('Welcome, Tutor!'), findsOneWidget);
+        expect(find.textContaining('Welcome,'), findsOneWidget);
+        expect(find.text('Quick actions'), findsOneWidget);
         final tutorUser = dependencies.providers.auth.currentUser;
         expect(tutorUser?.role, UserRole.tutor);
         expect(tutorUser?.name, 'Dr. Karim');

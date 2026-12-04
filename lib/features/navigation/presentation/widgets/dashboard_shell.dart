@@ -31,6 +31,12 @@ class DashboardShell extends StatefulWidget {
   final String title;
   final List<DashboardDestination> destinations;
 
+  static void selectTabOf(BuildContext context, int index) {
+    context
+        .findAncestorStateOfType<_DashboardShellState>()
+        ?._onDestinationSelected(index);
+  }
+
   @override
   State<DashboardShell> createState() => _DashboardShellState();
 }

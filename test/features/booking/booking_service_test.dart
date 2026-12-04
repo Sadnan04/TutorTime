@@ -649,5 +649,24 @@ void main() {
 
       expect(created.tutorNameSnapshot, 'Dr. Dynamic Tutor');
     });
+
+    test('preserves selected subject on createBooking and student note on reschedule', () async {
+      final created = await fixture.service.createBooking(
+        studentId: 'student-1',
+        tutorId: 'tutor-1',
+        startAt: fixture.firstSlot,
+        subject: 'Calculus',
+        note: 'Need help with integration by parts',
+      );
+      expect(created.subject, 'Calculus');
+      expect(created.note, 'Need help with integration by parts');
+
+      final rescheduled = await fixture.service.reschedule(
+        bookingId: created.id,
+        studentId: 'student-1',
+        replacementStartAt: fixture.secondSlot,
+      );
+      expect(rescheduled.note, 'Need help with integration by parts');
+    });
   });
 }

@@ -242,9 +242,13 @@ class TutorDiscoveryService {
           profile.userId,
         );
         final timeOffs = await availabilityRepo.getTimeOffs(profile.userId);
-        final bookings = _bookingRepository != null
-            ? await _bookingRepository.getBookingsForTutor(profile.userId)
-            : const <Booking>[];
+        final bookingRepo = _bookingRepository;
+        final bookings = bookingRepo == null
+            ? const <Booking>[]
+            : bookingRepo is BookedSlotReadRepository
+            ? await (bookingRepo as BookedSlotReadRepository)
+                  .getBookedSlotsForTutor(profile.userId)
+            : await bookingRepo.getBookingsForTutor(profile.userId);
 
         final slots = _slotGenerationService.generateSlots(
           tutorId: profile.userId,

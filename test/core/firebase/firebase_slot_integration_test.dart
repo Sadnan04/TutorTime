@@ -33,6 +33,18 @@ class _InMemoryFirestore extends Fake implements FirebaseFirestore {
 
   @override
   WriteBatch batch() => _FakeWriteBatch();
+
+  @override
+  Future<T> runTransaction<T>(
+    TransactionHandler<T> transactionHandler, {
+    Duration timeout = const Duration(seconds: 30),
+    int maxAttempts = 5,
+  }) async {
+    final tx = _FakeTransaction();
+    final result = await transactionHandler(tx);
+    tx.commit();
+    return result;
+  }
 }
 
 class _FakeCollectionReference extends Fake
@@ -184,10 +196,14 @@ class _FakeDocumentReference extends Fake
 
   void applySet(Map<String, dynamic> data, [SetOptions? options]) {
     final collection = _store.collectionData(_collectionPath);
+    final resolved = <String, dynamic>{
+      for (final entry in data.entries)
+        entry.key: entry.value is FieldValue ? Timestamp.now() : entry.value,
+    };
     if (options?.merge == true && collection.containsKey(id)) {
-      collection[id] = {...collection[id]!, ...Map<String, dynamic>.from(data)};
+      collection[id] = {...collection[id]!, ...resolved};
     } else {
-      collection[id] = Map<String, dynamic>.from(data);
+      collection[id] = resolved;
     }
   }
 }
@@ -204,6 +220,36 @@ class _FakeWriteBatch extends Fake implements WriteBatch {
 
   @override
   Future<void> commit() async {
+    for (final operation in _operations) {
+      operation();
+    }
+  }
+}
+
+class _FakeTransaction extends Fake implements Transaction {
+  final List<void Function()> _operations = [];
+
+  @override
+  Future<DocumentSnapshot<T>> get<T extends Object?>(
+    DocumentReference<T> documentReference,
+  ) async {
+    final ref = documentReference as _FakeDocumentReference;
+    return await ref.get() as DocumentSnapshot<T>;
+  }
+
+  @override
+  Transaction set<T>(
+    DocumentReference<T> documentReference,
+    T data, [
+    SetOptions? options,
+  ]) {
+    final ref = documentReference as _FakeDocumentReference;
+    final map = Map<String, dynamic>.from(data as Map);
+    _operations.add(() => ref.applySet(map, options));
+    return this;
+  }
+
+  void commit() {
     for (final operation in _operations) {
       operation();
     }

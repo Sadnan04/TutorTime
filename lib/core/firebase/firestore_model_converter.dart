@@ -225,9 +225,13 @@ class FirestoreModelConverter {
     });
   }
 
-  static Map<String, dynamic> bookingEventToFirestore(BookingEvent event) {
+  static Map<String, dynamic> bookingEventToFirestore(
+    BookingEvent event, {
+    FieldValue? serverTimestamp,
+  }) {
+    final timestamp = serverTimestamp ?? FieldValue.serverTimestamp();
     final map = BookingEventMapper.toMap(event);
-    map['occurredAt'] = Timestamp.fromDate(event.occurredAt.toUtc());
+    map['occurredAt'] = timestamp;
     return map;
   }
 
