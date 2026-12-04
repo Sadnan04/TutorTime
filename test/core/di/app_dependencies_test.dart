@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -8,6 +10,10 @@ import 'package:tutortime/core/data/repositories/in_memory_booking_repository.da
 import 'package:tutortime/core/data/repositories/in_memory_student_repository.dart';
 import 'package:tutortime/core/data/repositories/in_memory_tutor_repository.dart';
 import 'package:tutortime/core/di/app_dependencies.dart';
+import 'package:tutortime/core/domain/booking.dart';
+import 'package:tutortime/core/domain/booking_event.dart';
+import 'package:tutortime/core/domain/booking_status.dart';
+import 'package:tutortime/core/domain/repositories/booking_repository.dart';
 import 'package:tutortime/core/firebase/firebase_clients.dart';
 import 'package:tutortime/core/firebase/repositories/firebase_auth_repository.dart';
 import 'package:tutortime/core/firebase/repositories/firebase_availability_repository.dart';
@@ -24,6 +30,54 @@ class _FakeFirebaseApp extends Fake implements FirebaseApp {
 class _FakeFirebaseAuth extends Fake implements FirebaseAuth {}
 
 class _FakeFirebaseFirestore extends Fake implements FirebaseFirestore {}
+
+class _TrackingBookingRepository implements BookingRepository {
+  StreamController<List<Booking>>? studentController;
+  StreamController<List<Booking>>? tutorController;
+
+  @override
+  Stream<List<Booking>> watchBookingsForStudent(
+    String studentId, {
+    int limit = 30,
+  }) {
+    studentController = StreamController<List<Booking>>();
+    return studentController!.stream;
+  }
+
+  @override
+  Stream<List<Booking>> watchBookingsForTutor(
+    String tutorId, {
+    DateTime? rangeStartUtc,
+    DateTime? rangeEndUtc,
+    int limit = 30,
+  }) {
+    tutorController = StreamController<List<Booking>>();
+    return tutorController!.stream;
+  }
+
+  @override
+  Future<Booking?> getBookingById(String bookingId) async => null;
+
+  @override
+  Future<List<BookingEvent>> getBookingEvents(String bookingId) async =>
+      const [];
+
+  @override
+  Future<List<Booking>> getBookingHistory(String bookingId) async => const [];
+
+  @override
+  Future<List<Booking>> getBookingsForStudent(String studentId) async =>
+      const [];
+
+  @override
+  Future<List<Booking>> getBookingsForTutor(String tutorId) async => const [];
+
+  @override
+  Future<void> saveChanges({
+    required List<Booking> bookings,
+    required List<BookingEvent> events,
+  }) async {}
+}
 
 void main() {
   group('AppDependencies', () {
@@ -103,6 +157,65 @@ void main() {
 
         final app = await buildLocalTutorTimeApp();
         expect(app, isA<TutorTimeApp>());
+      },
+    );
+
+    test(
+      'signOut cancels active booking stream subscriptions and clears state',
+      () async {
+        final trackingRepo = _TrackingBookingRepository();
+        final dependencies = AppDependencies.fromRepositories(
+          repositories: AppRepositories(
+            auth: InMemoryAuthRepository(),
+            student: InMemoryStudentRepository(),
+            tutor: InMemoryTutorRepository(),
+            availability: InMemoryAvailabilityRepository(),
+            booking: trackingRepo,
+          ),
+        );
+        addTearDown(() async {
+          dependencies.providers.booking.dispose();
+          await trackingRepo.studentController?.close();
+          await trackingRepo.tutorController?.close();
+        });
+
+        final sampleBooking = Booking(
+          id: 'b-stream-1',
+          studentId: 'student-1',
+          tutorId: 'tutor-1',
+          subject: 'Calculus',
+          startAt: DateTime.utc(2026, 12, 4, 10),
+          endAt: DateTime.utc(2026, 12, 4, 11),
+          sessionMinutes: 60,
+          tutorNameSnapshot: 'Tutor One',
+          hourlyRateSnapshot: 800,
+          currencySnapshot: 'BDT',
+          status: BookingStatus.upcoming,
+        );
+
+        dependencies.providers.booking.watchStudentBookings('student-1');
+        dependencies.providers.booking.watchTutorBookings(
+          'tutor-1',
+          rangeStart: DateTime.utc(2026, 12, 4),
+          rangeEnd: DateTime.utc(2026, 12, 5),
+        );
+
+        trackingRepo.studentController!.add([sampleBooking]);
+        trackingRepo.tutorController!.add([sampleBooking]);
+        await Future<void>.delayed(Duration.zero);
+
+        expect(trackingRepo.studentController!.hasListener, isTrue);
+        expect(trackingRepo.tutorController!.hasListener, isTrue);
+        expect(dependencies.providers.booking.studentBookings, hasLength(1));
+        expect(dependencies.providers.booking.tutorBookings, hasLength(1));
+
+        await dependencies.providers.auth.signOut();
+        await Future<void>.delayed(Duration.zero);
+
+        expect(trackingRepo.studentController!.hasListener, isFalse);
+        expect(trackingRepo.tutorController!.hasListener, isFalse);
+        expect(dependencies.providers.booking.studentBookings, isEmpty);
+        expect(dependencies.providers.booking.tutorBookings, isEmpty);
       },
     );
   });

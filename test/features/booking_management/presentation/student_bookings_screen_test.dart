@@ -584,4 +584,49 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Subject 0'), findsOneWidget);
   });
+
+  testWidgets(
+    'updates MyBookingsScreen UI automatically when live stream emits changes',
+    (tester) async {
+      final nowUtc = DateTime.utc(2026, 12, 4, 12);
+      final liveRepo = InMemoryBookingRepository();
+      final provider = createProvider(repo: liveRepo, clock: () => nowUtc);
+      addTearDown(provider.dispose);
+
+      await tester.pumpWidget(
+        BookingScope(
+          notifier: provider,
+          child: MaterialApp(
+            home: MyBookingsScreen(studentId: 'student-1', clock: () => nowUtc),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('You have no upcoming bookings.'), findsOneWidget);
+
+      await liveRepo.saveChanges(
+        bookings: [
+          Booking(
+            id: 'live-student-booking',
+            studentId: 'student-1',
+            tutorId: 'tutor-1',
+            subject: 'Real-time Algorithms',
+            startAt: nowUtc.add(const Duration(hours: 6)),
+            endAt: nowUtc.add(const Duration(hours: 7)),
+            sessionMinutes: 60,
+            tutorNameSnapshot: 'Tutor One',
+            hourlyRateSnapshot: 800,
+            currencySnapshot: 'BDT',
+            status: BookingStatus.upcoming,
+          ),
+        ],
+        events: const [],
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Real-time Algorithms'), findsOneWidget);
+      expect(find.text('You have no upcoming bookings.'), findsNothing);
+    },
+  );
 }
