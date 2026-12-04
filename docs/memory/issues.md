@@ -9,6 +9,9 @@
 -   Confirm required submission/demo/report deliverables.
 -   Validate the precise transaction/query implementation against
     Firebase Emulator Suite before relying on it.
+-   iOS Simulator / iOS build smoke verification is pending because full
+    Xcode (`xcrun simctl` / iOS SDK) is not installed on the local build
+    host (`CommandLineTools` only).
 
 ## Resolved review findings
 
